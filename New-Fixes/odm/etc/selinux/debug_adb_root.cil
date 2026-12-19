@@ -1,8 +1,0 @@
-; Debug-only SELinux overlay for bring-up DSU builds (--debug-adb).
-; Keeps the device Enforcing while allowing `adb root` (adbd -> su) to inspect
-; live logs and test fixes without rebooting back to stock.
-; Omit --debug-adb for normal builds.
-(allow adbd su (process (dyntransition)))
-(allow system_server su (fd (use)))
-(typeattributeset mlstrustedsubject (su))
-(typepermissive su)
