@@ -917,6 +917,48 @@ Applied on Stock ROM (`X6871-16.3.0.155SP22(IN009PF001AZ)`) and persisted in
   - `IRadioSim/slot1` proxy to retry `GET_SIM_STATUS` after `RADIO_STATE_ON`
     (fixes `mSimState[0]=UNKNOWN`).
 
+### 28. Deep read-only log audit after flashing Round 27 (Round 28)
+
+No device files, APKs, or images were modified in this round. Full logs were
+dumped from the live Round 27 OneUI 9.0 boot (`Enforcing`,
+`CP2A.260605.016.M076BXXS5CZK4`, `uptime 1 min`, `logcat_all`: 43,839 lines,
+`logcat_crash`: 267 lines, `logcat_radio`: 819 KB, `dmesg`: 18,905 lines).
+
+#### Verified wins from Round 27
+
+- `vendor.samsung.hardware.hyper.ISehHyPer/default` is **found** and running
+  (`init.svc.vendor.samsung.hardware.hyper-default=running`).
+- `HYPER_NATIVE_INTF` spam dropped from 138x to 0x.
+- `connsyslogger` exit 1 crash loop dropped from 13x to 0x
+  (`init.svc.connsyslogger=running`; `consyslog_data_file` denials: 0 hits).
+- `perfmond` and `imsd` are both `running`.
+- Total `dmesg` SELinux denials dropped from 255 (Round 24) to 100 (Round 26)
+  to 48 (Round 28). Unique denials dropped from 53 to 42 to 29.
+
+#### New 1-line regression caught and remaining issues for next stock repack
+
+- **Regression to fix immediately:** `vendor.hardware.trantp-service` (4x
+  `SIGABRT`, `Opening '/dev/vndbinder' failed: Permission denied`). Round 27
+  only granted `read` on `vndbinder_device`; it needs `write open ioctl map`
+  plus `mdlog_data_file (dir (search))` (4x).
+- Remaining crashes:
+  - `/system/bin/dumpstate` (1x `SIGABRT`, `posix_stat: Permission denied` on
+    `/data/log/...`).
+  - `com.samsung.android.themecenter` (2x `IllegalStateException: openDatabase
+    must be called before calling this method`).
+- Remaining small `dmesg` denials to add to `odm_sepolicy.cil`:
+  - `tran_tp_binder -> vndbinder_device (chr_file) {write open ioctl map}`
+  - `tran_tp_binder -> mdlog_data_file (dir) {search}` (4x)
+  - `hal_power_default -> product_ship_prop (file) {read}` (1x, for `ISehHyPer`)
+  - `system_server -> mdlog_data_file (file) {setattr}` (1x)
+  - `system_server -> socket_device (dir) {write}` (1x)
+  - `system_server -> sysfs_devices_block (file) {read}` (1x)
+- Still open (Zig `0.14.0` custom HAL pass):
+  - `ISehThermal/default` (`sehtBinder.get() is null`, 4x).
+  - Battery `getProperty(1/3/4) = LONG_MIN` (8x), `param offset: -1` (2x),
+    `showIncompatible` (2x).
+  - SIM `GET_SIM_STATUS` retry proxy (`mSimState[0]=UNKNOWN`).
+
 ## Rebuilding
 
 ```powershell
