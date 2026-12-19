@@ -515,8 +515,16 @@ def main() -> int:
                 ensure_config_line(vfs, f"vendor/etc/hyper/{jf} 0 0 0644", f"vendor/etc/hyper/{jf}")
         hyper_tables = {
             "npu_state_list": "0\n1\n2\n3\n4\n5\n",
-            "gpu_freq_table": "1050\n950\n880\n800\n610\n578\n430\n350\n160\n",
-            "ddr_freq_table": "6400\n5500\n4266\n3200\n2667\n2133\n1866\n800\n",
+            "cpu_freq_table": (
+                "4742400\n3513600\n3398400\n3100000\n3000000\n2850000\n2750000\n2650000\n"
+                "2550000\n2450000\n2350000\n2300000\n2250000\n2200000\n2150000\n2100000\n"
+                "2050000\n2000000\n1996800\n1958400\n1900000\n1800000\n1728000\n1700000\n"
+                "1612800\n1600000\n1500000\n1400000\n1300000\n1267200\n1200000\n1100000\n"
+                "1000000\n900001\n900000\n800000\n700000\n600000\n585600\n537600\n500000\n"
+                "400000\n300000\n200000\n"
+            ),
+            "gpu_freq_table": "1050\n950\n902\n880\n800\n610\n578\n430\n422\n377\n350\n160\n",
+            "ddr_freq_table": "2092000\n1555000\n6400\n5500\n4266\n3200\n2667\n2133\n1866\n800\n",
         }
         for tname, tcontent in hyper_tables.items():
             tp = hyper_dir_dst / tname
@@ -527,13 +535,13 @@ def main() -> int:
         hyper_res_map = {
             "CPULittleMinFreq": ("/sys/devices/system/cpu/cpufreq/policy0/scaling_available_frequencies", "450000"),
             "CPULittleMaxFreq": ("/sys/devices/system/cpu/cpufreq/policy0/scaling_available_frequencies", "2000000"),
-            "CPUBigMinFreq": ("/sys/devices/system/cpu/cpufreq/policy4/scaling_available_frequencies", "200000"),
-            "CPUBigMaxFreq": ("/sys/devices/system/cpu/cpufreq/policy4/scaling_available_frequencies", "3000000"),
-            "CPUPrimeMinFreq": ("/sys/devices/system/cpu/cpufreq/policy7/scaling_available_frequencies", "500000"),
-            "CPUPrimeMaxFreq": ("/sys/devices/system/cpu/cpufreq/policy7/scaling_available_frequencies", "3100000"),
-            "CPUMinFreq": ("/sys/devices/system/cpu/cpufreq/policy4/scaling_available_frequencies", "200000"),
-            "CPUMaxFreq": ("/sys/devices/system/cpu/cpufreq/policy4/scaling_available_frequencies", "3000000"),
-            "OverLimit": ("/sys/devices/system/cpu/cpufreq/policy4/scaling_available_frequencies", "3000000"),
+            "CPUBigMinFreq": ("/vendor/etc/hyper/cpu_freq_table", "200000"),
+            "CPUBigMaxFreq": ("/vendor/etc/hyper/cpu_freq_table", "3000000"),
+            "CPUPrimeMinFreq": ("/vendor/etc/hyper/cpu_freq_table", "500000"),
+            "CPUPrimeMaxFreq": ("/vendor/etc/hyper/cpu_freq_table", "3100000"),
+            "CPUMinFreq": ("/vendor/etc/hyper/cpu_freq_table", "200000"),
+            "CPUMaxFreq": ("/vendor/etc/hyper/cpu_freq_table", "3000000"),
+            "OverLimit": ("/vendor/etc/hyper/cpu_freq_table", "3000000"),
             "GPUMinFreq": ("/vendor/etc/hyper/gpu_freq_table", "350"),
             "GPUMaxFreq": ("/vendor/etc/hyper/gpu_freq_table", "950"),
             "DDRMinFreq": ("/vendor/etc/hyper/ddr_freq_table", "800"),
@@ -606,7 +614,7 @@ def main() -> int:
         ensure_config_line(pfs, "product/overlay/X6871OneUI9PowerOverlay.apk 0 0 0644", "product/overlay/X6871OneUI9PowerOverlay.apk")
         print("[product/overlay] registered X6871OneUI9PowerOverlay.apk (5000 mAh)")
 
-    # 19. Dual-speaker floating_feature + 48kHz audio_policy + vendor.dolby.* property context
+    # 19. Dual-speaker + PD_HV (SFC) floating_feature, 48kHz audio_policy, Dolby dax-default, c2.android.hevc limits
     ff = pr / "system/system/etc/floating_feature.xml"
     if ff.is_file():
         ff_txt = read_text(ff)
@@ -614,17 +622,79 @@ def main() -> int:
             "<SEC_FLOATING_FEATURE_AUDIO_NUMBER_OF_SPEAKER>1</SEC_FLOATING_FEATURE_AUDIO_NUMBER_OF_SPEAKER>",
             "<SEC_FLOATING_FEATURE_AUDIO_NUMBER_OF_SPEAKER>2</SEC_FLOATING_FEATURE_AUDIO_NUMBER_OF_SPEAKER>",
         )
+        if "SEC_FLOATING_FEATURE_BATTERY_SUPPORT_PD_HV" not in ff_new:
+            ff_new = ff_new.replace(
+                "<SEC_FLOATING_FEATURE_BATTERY_SUPPORT_HV>TRUE</SEC_FLOATING_FEATURE_BATTERY_SUPPORT_HV>",
+                "<SEC_FLOATING_FEATURE_BATTERY_SUPPORT_HV>TRUE</SEC_FLOATING_FEATURE_BATTERY_SUPPORT_HV>\n"
+                "    <SEC_FLOATING_FEATURE_BATTERY_SUPPORT_PD_HV>TRUE</SEC_FLOATING_FEATURE_BATTERY_SUPPORT_PD_HV>",
+            )
         if ff_new != ff_txt:
             write_text_atomic(ff, ff_new)
-            print("[floating_feature.xml] set AUDIO_NUMBER_OF_SPEAKER=2")
+            print("[floating_feature.xml] set AUDIO_NUMBER_OF_SPEAKER=2 and BATTERY_SUPPORT_PD_HV=TRUE")
 
-    apc = sr / "vendor/etc/audio_policy_configuration.xml"
-    if apc.is_file():
+    for apc in sorted((sr / "vendor/etc").glob("audio_policy_configuration*.xml")):
         apc_txt = read_text(apc)
-        apc_new = apc_txt.replace('samplingRates="44100 48000"', 'samplingRates="48000 44100"')
+        apc_new = (
+            apc_txt.replace('samplingRates="44100 48000"', 'samplingRates="48000"')
+            .replace('samplingRates="48000 44100"', 'samplingRates="48000"')
+        )
         if apc_new != apc_txt:
             write_text_atomic(apc, apc_new)
-            print("[audio_policy_configuration.xml] preferred 48000 Hz over 44100 Hz")
+            print(f"[{apc.name}] forced 48000 Hz primary sampling rate")
+
+    dax_src = pvr / "etc/dolby/dax-default.xml"
+    if dax_src.is_file():
+        v_dax_dir = sr / "vendor/etc/dolby"
+        v_dax_dir.mkdir(parents=True, exist_ok=True)
+        copy_unlink(dax_src, v_dax_dir / "dax-default.xml", 0o644)
+        ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/dolby(/.*)? u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/dolby(/.*)?")
+        ensure_config_line(vfs, "vendor/etc/dolby 0 0 0755", "vendor/etc/dolby")
+        ensure_config_line(vfs, "vendor/etc/dolby/dax-default.xml 0 0 0644", "vendor/etc/dolby/dax-default.xml")
+
+        ofc = sr / "config/odm_file_contexts"
+        ofs = sr / "config/odm_fs_config"
+        o_dax_dir = sr / "odm/etc/vconfig/audio/dolby"
+        o_dax_dir.mkdir(parents=True, exist_ok=True)
+        copy_unlink(dax_src, o_dax_dir / "dax-default.xml", 0o644)
+        ensure_config_line(ofc, r"/odm/etc/vconfig/audio/dolby(/.*)? u:object_r:vendor_configs_file:s0", r"/odm/etc/vconfig/audio/dolby(/.*)?")
+        ensure_config_line(ofs, "odm/etc/vconfig/audio/dolby 0 0 0755", "odm/etc/vconfig/audio/dolby")
+        ensure_config_line(ofs, "odm/etc/vconfig/audio/dolby/dax-default.xml 0 0 0644", "odm/etc/vconfig/audio/dolby/dax-default.xml")
+        print("[dolby] installed SM-S948B dax-default.xml in vendor/etc/dolby and odm/etc/vconfig/audio/dolby")
+
+    dax_bin_src = pvr / "firmware/dax_param.bin"
+    if dax_bin_src.is_file():
+        copy_unlink(dax_bin_src, sr / "vendor/firmware/dax_param.bin", 0o644)
+        ensure_config_line(vfc, r"/(vendor|system/vendor)/firmware/dax_param\.bin u:object_r:vendor_firmware_file:s0", r"/(vendor|system/vendor)/firmware/dax_param\.bin")
+        ensure_config_line(vfs, "vendor/firmware/dax_param.bin 0 0 0644", "vendor/firmware/dax_param.bin")
+
+    mc2 = sr / "vendor/etc/media_codecs_c2.xml"
+    if mc2.is_file():
+        mc2_txt = read_text(mc2)
+        old_hevc = (
+            '        <MediaCodec name="c2.android.hevc.decoder" type="video/hevc" update="true">\n'
+            '            <Alias name="OMX.google.hevc.decoder" />\n'
+            '            <Limit name="alignment" value="2x2" />\n'
+            '            <Limit name="block-size" value="8x8" />\n'
+            '            <Limit name="size" min="2x2" max="1920x1088" />\n'
+            '            <!-- profiles and levels:  ProfileMain : MainTierLevel51 -->\n'
+            '            <Limit name="block-count" range="1-65536" />\n'
+            '            <Limit name="blocks-per-second" range="1-491520" />\n'
+            '            <Limit name="bitrate" range="1-5000000" />'
+        )
+        new_hevc = (
+            '        <MediaCodec name="c2.android.hevc.decoder" type="video/hevc" update="true">\n'
+            '            <Alias name="OMX.google.hevc.decoder" />\n'
+            '            <Limit name="alignment" value="2x2" />\n'
+            '            <Limit name="block-size" value="8x8" />\n'
+            '            <Limit name="size" min="2x2" max="4096x2176" />\n'
+            '            <!-- profiles and levels:  ProfileMain : MainTierLevel51 -->\n'
+            '            <Limit name="block-count" range="1-131072" />\n'
+            '            <Limit name="blocks-per-second" range="1-2000000" />\n'
+            '            <Limit name="bitrate" range="1-50000000" />'
+        )
+        if old_hevc in mc2_txt:
+            write_text_atomic(mc2, mc2_txt.replace(old_hevc, new_hevc))
+            print("[media_codecs_c2.xml] raised c2.android.hevc.decoder limits to 4096x2176")
 
     vpc = sr / "vendor/etc/selinux/vendor_property_contexts"
     if vpc.is_file():

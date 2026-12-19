@@ -168,6 +168,21 @@ Round 16 hung on the boot animation because `X6871OneUI9PowerOverlay.apk` replac
 Fix applied in `product.img`:
 - `src/power_profile.xml` & `product/overlay/X6871OneUI9PowerOverlay.apk`: preserved the full stock `FrameworkResOverlay` `power_profile.xml` (`cpu.clusters.cores`, `cpu.core_speeds.*`, `cpu.core_power.*`, `radio.on`, `wifi.*`, `modem.*`, `gps.*`) while setting `battery.capacity=5000`, `battery.typical.capacity=5000`, and `battery.rated.capacity=4900`. Verified live on DSU via soft reboot (`dumpsys batterystats --power-profile`: `battery.capacity=5000.0`).
 
+## Round 18 Fixes (45W `PD_HV` Flag, `SSRM` `CPUFreqMax`, 48kHz Audio + `dax-default.xml`, HEVC Wallpaper Limits)
+
+Round 17 booted cleanly on DSU with `battery.capacity=5000.0` and `cycle_count=10` (clearing the battery deterioration popup), and revealed the exact root causes of the remaining four issues:
+- **45W Super Fast Charging:** `services.jar` (`PowerManagerUtil.<clinit>`) gates `SEC_FEATURE_USE_SFC` on `SEC_FLOATING_FEATURE_BATTERY_SUPPORT_PD_HV`, which was missing from `system/etc/floating_feature.xml`, keeping `Super Fast Charging Settings: false`.
+- **SSRM Warning:** `SDHMS` (`assets/siop_model`) threw `SiopExpressionInvalidException: limiter(CPUFreqMax) has invalid value - 4742400` because `CPUMaxFreq` in `vendor/etc/hyper/config_chipset.json` read MT6895 `policy4/scaling_available_frequencies` (`3000000..200000`), which lacked `SM-S948B` OPP values (`4742400`, `3513600`, `3398400`, etc.).
+- **Cracky Sound & Dolby Atmos:** `ro.bluetooth.a2dp_offload.supported=false` caused MTK's AIDL Audio HAL to load `vendor/etc/audio_policy_configuration_a2dp_offload_disabled.xml` (still `44100 48000`), opening `AudioOut_D` at `44100 Hz` (`128` frames) while `Dolby_FX` and `SoundAlivePlus` ran at `48000 Hz` (`896` frames), causing `underruns=402 overruns=20371`. Switching `audio_policy_configuration_a2dp_offload_disabled.xml` to `48000` live on DSU immediately gave `Sample rate: 48000 Hz` with `underruns=0 overruns=0`. In addition, stock `libdlbdsservice.so` looks for `/odm/etc/vconfig/audio/dolby/dax-default.xml`, which was missing.
+- **InfinityWallpaper:** `SprWallpaper|VideoPlayer` failed on `c2.android.hevc.decoder` (`Error 0x80000000`) where `vendor/etc/media_codecs_c2.xml` capped `c2.android.hevc.decoder` at `1920x1088` and `5000000` bps.
+
+Fixes applied in `system.img`, `vendor.img`, and `odm.img`:
+- `system/system/etc/floating_feature.xml`: added `<SEC_FLOATING_FEATURE_BATTERY_SUPPORT_PD_HV>TRUE</SEC_FLOATING_FEATURE_BATTERY_SUPPORT_PD_HV>`.
+- `vendor/etc/hyper/{cpu_freq_table,gpu_freq_table,ddr_freq_table,config_chipset.json,config_vendor.json}`: added `cpu_freq_table` (`4742400`, `3513600`, `3398400`, `SM-S948B` + MT6895 OPPs) and missing `gpu_freq_table`/`ddr_freq_table` OPPs (`902`, `422`, `377`, `2092000`, `1555000`).
+- `vendor/etc/audio_policy_configuration*.xml`: replaced `44100 48000` / `48000 44100` with `48000`.
+- `vendor/etc/dolby/dax-default.xml`, `odm/etc/vconfig/audio/dolby/dax-default.xml`, and `vendor/firmware/dax_param.bin`: installed `SM-S948B` Dolby tuning configs and firmware.
+- `vendor/etc/media_codecs_c2.xml`: raised `c2.android.hevc.decoder` limits to `4096x2176` / `50000000` bps.
+
 ## Rebuilding
 
 ```powershell
