@@ -1115,6 +1115,60 @@ No APKs, JARs, or images were modified in this round.
   `overlayfs` live experiments (matching the pattern in
   `X6871-COS-17-Fixes/src/apply_all_fixes_live.py`).
 
+### 33. Live HAL and standalone RRO fixes for battery `0%`, incompatible charger popup, `6000 mAh`, and `ISehRadioSim` (Round 33)
+
+Zero APKs or JARs were patched. All native components were compiled with
+Zig `0.14.0` (`aarch64`) and applied live over `tmpfs`/`overlayfs` + `ksud
+sepolicy` + soft reboot (`stop; sleep 2; start`).
+
+- **Battery `0%` status bar pill & incompatible charger popup FIXED LIVE**
+  (`New-Fixes/src/build_health_shim.py` -> `libseh_health_shim.so`,
+  `New-Fixes/src/build_preload_launcher.py`):
+  - Loaded via `LD_PRELOAD` into `vendor.samsung.hardware.health-service`
+    using a static launcher (`health_launcher`). Uses `pipe2()` synthetic FDs
+    to translate Infinix MTK sysfs nodes into Samsung `healthd` inputs:
+    - `/sys/class/power_supply/battery/online` -> `4` (USB) or `3` (AC/TA)
+      from `/sys/class/power_supply/charger/{online,type}`
+    - `/sys/class/power_supply/battery/charge_type` -> `Slow` (USB) /
+      `Fast` (AC) / `N/A` (offline)
+    - `/sys/class/power_supply/battery/charge_full` and
+      `charge_full_design` -> `5000000` uAh
+    - `/sys/class/power_supply/battery/charge_counter` -> scaled `x10` into
+      real uAh (`4100000` uAh).
+  - Live verified in `dmesg`:
+    `healthd: battery l=82 v=4200 t=23.5 h=2 st=2 c=79900 fc=5000000 cc=1053 o=4 ca=176300 ct=2 chg=u`.
+  - Live verified in `dumpsys battery`: `online:4, cc:4100000, status:2,
+    level:82`.
+  - Live verified in screenshot `ui_r33d.png`: top-right status bar battery
+    pill now shows **`82`** with a normal charging bolt (no longer `0` with
+    crossed-out bolt), and Settings -> Battery information shows **`Charging
+    (USB)`** with zero "Not charging / incompatible charger" popup.
+- **`6000 mAh` -> `5000 mAh` capacity FIXED LIVE**
+  (`New-Fixes/src/build_power_overlay.py` -> `X6871OneUI9PowerOverlay.apk`):
+  - Built a standalone static RRO (`targetPackage="android"`,
+    `priority="999"`) overriding `res/xml/power_profile.xml` with
+    `battery.capacity=4900` and `battery.typical.capacity=5000`, mounted in
+    `/product/overlay/` via `tmpfs` without touching the donor `a07xddxx` APK.
+  - Live verified in `dumpsys batterystats`: `Rated: 4900, Typical: 5000`.
+  - Live verified in screenshot `ui_r33d.png`: Settings -> Battery information
+    shows **`5000 mAh (typical)`** and **`The rated capacity is 4900 mAh.`**
+- **SIM root cause isolated and `ISehRadioSim` HAL built**
+  (`New-Fixes/src/seh_radio_sim_hal.cpp`,
+  `New-Fixes/src/build_seh_radio_sim_hal.py`):
+  - Disassembly of `SemRIL.smali` and `ISehRadioSim$Stub.smali` from
+    `telephony-common.jar` and `framework.jar` proved `SemRIL.getIccCardStatus`
+    does not call AOSP `IRadioSim/slot1` at all; it calls
+    `ServiceManager.waitForDeclaredService("vendor.samsung.hardware.radio.sim.ISehRadioSim/slot1")`.
+  - Built `vendor.samsung.hardware.radio.sim-service` (`7432` B) implementing
+    `ISehRadioSim/slot1` and `ISehRadioSim/slot2` (`VERSION=1`,
+    `setResponseFunctions` TX 13, `getIccCardStatus` TX 1 ->
+    `ISehRadioSimResponse::getIccCardStatusResponse` TX 1).
+  - Live verified registration (`registered ISehRadioSim/slot1=0 slot2=0`,
+    `dumpsys -l` lists both instances), but `ServiceManager.waitForDeclaredService`
+    still returns `null` to `SemRIL` until the VINTF manifest entry
+    (`vendor.samsung.hardware.sehradio_sim.xml`) and `vendor_service_contexts`
+    are present in `vendor.img` at boot (cached by `servicemanager` at boot).
+
 ## Rebuilding
 
 ```powershell
