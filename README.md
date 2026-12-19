@@ -207,3 +207,23 @@ python src\stage_and_pack.py --debug-adb
 
 4. **Full Samsung identity (`src/apply_snap_oneui_fixes.py`)**:
    - Tested live with `resetprop` and soft reboot (`stop ; start`), then persisted `ro.product.{vendor,odm,bootimage}.{brand,manufacturer,device,name,model}`, `ro.{vendor,odm,bootimage}.build.fingerprint`, and `ro.product.board=m3q` in `vendor/build.prop` and `odm/etc/build.prop`, removing `ro.tr_build.bom` and `ro.tran.odm.version`.
+
+## Round 20 (RescueParty reboot, SIM persistence, 45W SFC 2.0, SSRM Warning, and Display fixes)
+
+1. **RescueParty warm reboot by `com.sec.imsservice` (`src/apply_snap_oneui_fixes.py`)**:
+   - `pstore` logs (`sys.boot.reason=reboot,rescueparty_warm_reboot_by_oom`, `console-ramoops-0`, `pmsg-ramoops-0`) showed `com.sec.imsservice` (`sharedUserId="android.uid.system"`, `system_app` domain) crashing repeatedly in `IilManager.updateTwwan911Timer` with `failed to set system property "ril.twwan911Timer" to "0"`, triggering `SecRescueParty` warm reboot.
+   - Added `(allow system_app_202504 radio_prop (property_service (set)))`, `(allow system_app_202504 radio_prop (file (read getattr map open)))`, and `(allow vold_202504 dumplog_data_file (dir (search read open getattr)))` in `odm_sepolicy.cil`.
+
+2. **SIM / `ISehRadioSim` boot persistence (`src/seh_radio_sim_hal.cpp`, `src/build_seh_radio_sim_hal.py`, `src/apply_snap_oneui_fixes.py`)**:
+   - Fixed `seh-radio-sim.rc` by removing invalid `seclabel u:r:mtk_hal_rild:s0` (so `rild_exec` transitions to `u:r:rild:s0` cleanly), added `AIBinder_associateClass(resp, g_resp_cls)` in `seh_radio_sim_hal.cpp` so `AIBinder_prepareTransaction` succeeds, and added `rild <-> radio_202504` binder and `hal_radio_service` rules in `odm_sepolicy.cil`.
+
+3. **45W Super Fast Charging 2.0 (`src/build_health_shim.py`)**:
+   - Verified in `SystemUI.apk` (`KeyguardIndicationController`) and `services.jar` (`BatteryService.sendBatteryChangedIntentLocked`) that 45W (`mSuperFastCharger == 4`) reads `Intent` extra `charger_type` from `SehHealthInfo.batteryHighVoltageCharger` (`/sys/class/power_supply/battery/hv_charger_status`).
+   - Updated `/battery/hv_charger_status` in `src/build_health_shim.py` to return `4` when `hv >= 2 && is_apdo`.
+
+4. **SSRM Warning (`src/apply_snap_oneui_fixes.py`)**:
+   - Decrypted `SDHMS.apk` `assets/siop_model` (`SHA-256("siop_m3q_sm8850")`) and checked `SiopExpression.g0`: `cpu_freq_table`, `gpu_freq_table`, and `npu_state_list` in `vendor/etc/hyper/` were missing several `SM-S948B` frequencies referenced by `siop_model.xml` (`2880000`, `2668800`, `2438400`, `2227200`, `2112000`, `1862400`, `1747200`, `1632000`, `1497600`, `883200`, GPU `500`, NPU `6` and `7`). Added all missing entries to `hyper_tables`.
+
+5. **Display brightness, auto-brightness, color mode, eye comfort, and refresh rate (`src/build_power_overlay.py`, `src/apply_snap_oneui_fixes.py`)**:
+   - Extended `X6871OneUI9PowerOverlay.apk` (`res/values/config.xml`) to override `m3q_rro.apk` with `X6871` brightness range (`0.0..1.0`, max `255`), `config_dynamic_automatic_brightness_available=false`, `X6871` stock 17-point auto-brightness lux/nits curve, `config_availableColorModes=[0, 7, 9]`, `config_nightDisplayAvailable=true`, `config_defaultPeakRefreshRate=120`, and `config_defaultRefreshRate=60`.
+   - Updated `floating_feature.xml` (`SEC_FLOATING_FEATURE_LCD_CONFIG_HFR_MODE=1`, `SEC_FLOATING_FEATURE_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE=60,120`, `SEC_FLOATING_FEATURE_LCD_SUPPORT_MDNIE_HW=FALSE`).

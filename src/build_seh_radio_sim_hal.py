@@ -50,6 +50,7 @@ int pthread_mutex_unlock(void* m) { return 0; }
         libbinder_so = build_stub(tmp, "libbinder_ndk.so", """
 void* AIBinder_Class_define(const char* d, void* c, void* ds, void* t) { return 0; }
 void AIBinder_markVintfStability(void* b) {}
+int AIBinder_associateClass(void* b, const void* c) { return 1; }
 void* AIBinder_new(const void* c, void* a) { return 0; }
 void AIBinder_incStrong(void* b) {}
 void AIBinder_decStrong(void* b) {}

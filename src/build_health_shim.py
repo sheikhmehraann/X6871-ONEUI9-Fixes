@@ -210,8 +210,15 @@ static int synth_value(const char* path, char* out, size_t cap) {
         return 1;
     }
     if (ends_with(path, "/battery/hv_charger_status")) {
-        int hv = is_fast_or_hv_charger(0);
-        snprintf(out, cap, "%d\n", hv ? 1 : 0);
+        int is_apdo = 0;
+        int hv = is_fast_or_hv_charger(&is_apdo);
+        if (hv >= 2 && is_apdo) {
+            snprintf(out, cap, "4\n"); // 4 = Super fast charging 2.0 (45W)
+        } else if (hv >= 1) {
+            snprintf(out, cap, "1\n"); // 1 = Fast charging (AFC)
+        } else {
+            snprintf(out, cap, "0\n");
+        }
         return 1;
     }
     if (ends_with(path, "/battery/charge_type")) {

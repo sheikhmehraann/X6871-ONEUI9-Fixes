@@ -7,6 +7,7 @@ void* AIBinder_Class_define(const char* interfaceDescriptor,
                             void (*onDestroy)(void* userData),
                             int32_t (*onTransact)(void* binder, uint32_t code, const void* in, void* out));
 void AIBinder_markVintfStability(void* binder);
+bool AIBinder_associateClass(void* binder, const void* clazz);
 void* AIBinder_new(const void* clazz, void* args);
 void AIBinder_incStrong(void* binder);
 void AIBinder_decStrong(void* binder);
@@ -55,6 +56,7 @@ static SlotState g_slots[2] = {
     {0, nullptr, nullptr, {0}},
     {1, nullptr, nullptr, {0}},
 };
+static void* g_resp_cls = nullptr;
 
 static int32_t write_str(void* p, const char* s) {
     return AParcel_writeString(p, s, s ? (int32_t)strlen(s) : -1);
@@ -93,7 +95,10 @@ static void send_icc_card_status_response(SlotState* st, int32_t serial) {
     bool present = (uicctype[0] != '\0');
 
     void* in_p = nullptr;
-    if (AIBinder_prepareTransaction(resp, &in_p) != 0 || !in_p) {
+    int32_t prep_rc = AIBinder_prepareTransaction(resp, &in_p);
+    if (prep_rc != 0 || !in_p) {
+        __android_log_print(6, kTag, "slot%d getIccCardStatus(%d): prepareTransaction failed rc=%d in_p=%p",
+                            st->slot_id + 1, serial, prep_rc, in_p);
         AIBinder_decStrong(resp);
         return;
     }
@@ -171,6 +176,7 @@ static int32_t on_transact(void* binder, uint32_t code, const void* in, void* ou
 }
 
 static int32_t handle_transact(SlotState* st, uint32_t code, const void* in, void* out) {
+    __android_log_print(4, kTag, "slot%d handle_transact code=%u", st->slot_id + 1, code);
     if (code == TX_GET_INTERFACE_VERSION) {
         AParcel_writeInt32(out, 0);
         AParcel_writeInt32(out, kIfVersion);
@@ -186,6 +192,10 @@ static int32_t handle_transact(SlotState* st, uint32_t code, const void* in, voi
         void* ind = nullptr;
         AParcel_readStrongBinder(in, &resp);
         AParcel_readStrongBinder(in, &ind);
+        if (resp && g_resp_cls) {
+            bool assoc_ok = AIBinder_associateClass(resp, g_resp_cls);
+            __android_log_print(4, kTag, "slot%d associateClass(resp)=%d", st->slot_id + 1, (int)assoc_ok);
+        }
         pthread_mutex_lock(st->lock_words);
         if (st->resp_binder) AIBinder_decStrong(st->resp_binder);
         if (st->ind_binder) AIBinder_decStrong(st->ind_binder);
@@ -224,6 +234,7 @@ int main(void) {
 
     void* cls0 = AIBinder_Class_define(kIfDesc, on_create, on_destroy, on_transact_slot0);
     void* cls1 = AIBinder_Class_define(kIfDesc, on_create, on_destroy, on_transact_slot1);
+    g_resp_cls = AIBinder_Class_define(kRespDesc, on_create, on_destroy, on_transact);
     void* b0 = AIBinder_new(cls0, &g_slots[0]);
     void* b1 = AIBinder_new(cls1, &g_slots[1]);
     AIBinder_markVintfStability(b0);

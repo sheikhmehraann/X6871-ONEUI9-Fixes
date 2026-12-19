@@ -389,7 +389,14 @@ def main() -> int:
             "(allow vold_202504 self (netlink_socket (create bind connect listen accept read write getattr setattr lock append getopt setopt shutdown)))",
             "(allow platform_app_202504 system_prop (property_service (set)))",
             "(allow system_app_202504 system_prop (property_service (set)))",
+            "(allow system_app_202504 radio_prop (property_service (set)))",
+            "(allow system_app_202504 radio_prop (file (read getattr map open)))",
             "(allow vold_202504 system_prop (property_service (set)))",
+            "(allow vold_202504 dumplog_data_file (dir (search read open getattr)))",
+            "(allow rild hal_radio_service (service_manager (add find)))",
+            "(allow rild radio_202504 (binder (call transfer)))",
+            "(allow radio_202504 rild (binder (call transfer)))",
+            "(allow radio_202504 hal_radio_service (service_manager (find)))",
         ):
             if rule not in cil_text:
                 cil_text = cil_text.rstrip() + "\n" + rule + "\n"
@@ -522,16 +529,17 @@ def main() -> int:
                 copy_unlink(src_j, dst_j, 0o644)
                 ensure_config_line(vfs, f"vendor/etc/hyper/{jf} 0 0 0644", f"vendor/etc/hyper/{jf}")
         hyper_tables = {
-            "npu_state_list": "0\n1\n2\n3\n4\n5\n",
+            "npu_state_list": "0\n1\n2\n3\n4\n5\n6\n7\n",
             "cpu_freq_table": (
-                "4742400\n3513600\n3398400\n3100000\n3000000\n2850000\n2750000\n2650000\n"
-                "2550000\n2450000\n2350000\n2300000\n2250000\n2200000\n2150000\n2100000\n"
-                "2050000\n2000000\n1996800\n1958400\n1900000\n1800000\n1728000\n1700000\n"
-                "1612800\n1600000\n1500000\n1400000\n1300000\n1267200\n1200000\n1100000\n"
-                "1000000\n900001\n900000\n800000\n700000\n600000\n585600\n537600\n500000\n"
-                "400000\n300000\n200000\n"
+                "4742400\n3513600\n3398400\n3100000\n3000000\n2880000\n2850000\n2750000\n"
+                "2668800\n2650000\n2550000\n2450000\n2438400\n2350000\n2300000\n2250000\n"
+                "2227200\n2200000\n2150000\n2112000\n2100000\n2050000\n2000000\n1996800\n"
+                "1958400\n1900000\n1862400\n1800000\n1747200\n1728000\n1700000\n1632000\n"
+                "1612800\n1600000\n1500000\n1497600\n1400000\n1300000\n1267200\n1200000\n"
+                "1100000\n1000000\n900001\n900000\n883200\n800000\n700000\n600000\n585600\n"
+                "537600\n500000\n400000\n300000\n200000\n"
             ),
-            "gpu_freq_table": "1050\n950\n902\n880\n800\n610\n578\n430\n422\n377\n350\n160\n",
+            "gpu_freq_table": "1050\n950\n902\n880\n800\n610\n578\n500\n430\n422\n377\n350\n160\n",
             "ddr_freq_table": "2092000\n1555000\n6400\n5500\n4266\n3200\n2667\n2133\n1866\n800\n",
         }
         for tname, tcontent in hyper_tables.items():
@@ -629,6 +637,15 @@ def main() -> int:
         ff_new = ff_txt.replace(
             "<SEC_FLOATING_FEATURE_AUDIO_NUMBER_OF_SPEAKER>1</SEC_FLOATING_FEATURE_AUDIO_NUMBER_OF_SPEAKER>",
             "<SEC_FLOATING_FEATURE_AUDIO_NUMBER_OF_SPEAKER>2</SEC_FLOATING_FEATURE_AUDIO_NUMBER_OF_SPEAKER>",
+        ).replace(
+            "<SEC_FLOATING_FEATURE_LCD_CONFIG_HFR_MODE>4</SEC_FLOATING_FEATURE_LCD_CONFIG_HFR_MODE>",
+            "<SEC_FLOATING_FEATURE_LCD_CONFIG_HFR_MODE>1</SEC_FLOATING_FEATURE_LCD_CONFIG_HFR_MODE>",
+        ).replace(
+            "<SEC_FLOATING_FEATURE_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE>1,60,120</SEC_FLOATING_FEATURE_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE>",
+            "<SEC_FLOATING_FEATURE_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE>60,120</SEC_FLOATING_FEATURE_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE>",
+        ).replace(
+            "<SEC_FLOATING_FEATURE_LCD_SUPPORT_MDNIE_HW>TRUE</SEC_FLOATING_FEATURE_LCD_SUPPORT_MDNIE_HW>",
+            "<SEC_FLOATING_FEATURE_LCD_SUPPORT_MDNIE_HW>FALSE</SEC_FLOATING_FEATURE_LCD_SUPPORT_MDNIE_HW>",
         )
         if "SEC_FLOATING_FEATURE_BATTERY_SUPPORT_PD_HV" not in ff_new:
             ff_new = ff_new.replace(
@@ -728,7 +745,6 @@ def main() -> int:
             "    class hal\n"
             "    user radio\n"
             "    group radio\n"
-            "    seclabel u:r:mtk_hal_rild:s0\n"
         ))
         ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/init/seh-radio-sim\.rc u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/init/seh-radio-sim\.rc")
         ensure_config_line(vfs, "vendor/etc/init/seh-radio-sim.rc 0 0 0644", "vendor/etc/init/seh-radio-sim.rc")
