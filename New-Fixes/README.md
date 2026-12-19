@@ -1169,6 +1169,31 @@ sepolicy` + soft reboot (`stop; sleep 2; start`).
     (`vendor.samsung.hardware.sehradio_sim.xml`) and `vendor_service_contexts`
     are present in `vendor.img` at boot (cached by `servicemanager` at boot).
 
+## Live Update (Round 34: 45W/HV/PD Detection and Unplugged Pill Verification)
+
+- **Unplugged status bar battery pill verified (`81`, not `0`)**:
+  - Tested `dumpsys battery unplug` with `libseh_health_shim.so` active and
+    captured `ui_unplugged.png`: status bar shows **`81`** and
+    `ACTION_BATTERY_CHANGED` broadcasts `level:81, status:3, online:0,
+    charge_type:0`.
+- **45W / HV / PD charger reporting added to `libseh_health_shim.so`**
+  (`New-Fixes/src/build_health_shim.py`, `25616` B):
+  - Added `/sys/class/power_supply/battery/hv_charger_status` synthesis (`0` on
+    normal 5V USB, `1` when PD PPS/APDO or `ADC_Charger_Voltage >= 6500` mV).
+  - Maps `online=19` (`PDIC_APDO`) when `/sys/devices/platform/charger/pd_type`
+    contains `pps` or `apdo` or `ADC_Charger_Voltage >= 8000` mV, `online=11`
+    (`HV_TA`) when `>= 6500` mV, and `charge_type=Fast` for fast/HV/AC adapters.
+  - Live verified on PC USB in `dmesg`:
+    `healthd: battery l=81 v=4238 t=19.5 h=2 st=2 c=292900 fc=5000000 cc=1053 o=4 ca=284400 ct=2 hv=0 chg=u`
+    (`hv=0`, `o=4`, `ct=2`, `fc=5000000`) and zero `avc: denied` in `dmesg` tail.
+- **Next step (requires Stock boot to repack `vendor.img`, `product.img`, `odm.img`)**:
+  - Bake `libseh_health_shim.so` + `health_launcher`,
+    `X6871OneUI9PowerOverlay.apk`, `vendor.samsung.hardware.radio.sim-service`
+    (with VINTF manifest `vendor.samsung.hardware.sehradio_sim.xml` +
+    `vendor_service_contexts` so `SemRIL.waitForDeclaredService` resolves
+    `ISehRadioSim/slot1`), and the remaining SELinux rules into the staged
+    images and repack for DSU.
+
 ## Rebuilding
 
 ```powershell

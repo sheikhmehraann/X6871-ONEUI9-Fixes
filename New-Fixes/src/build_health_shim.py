@@ -107,6 +107,41 @@ static int ends_with(const char* s, const char* suf) {
     return strcmp(s + (ls - lf), suf) == 0;
 }
 
+static int is_fast_or_hv_charger(int* out_is_pd_apdo) {
+    char online_buf[32] = {0};
+    char type_buf[64] = {0};
+    char pd_buf[64] = {0};
+    char vbus_buf[32] = {0};
+    if (out_is_pd_apdo) *out_is_pd_apdo = 0;
+    if (read_real_sysfs("/sys/class/power_supply/charger/online", online_buf, sizeof(online_buf)) <= 0 ||
+        parse_long_prefix(online_buf) != 1) {
+        return 0;
+    }
+    long vbus_mv = 0;
+    if (read_real_sysfs("/sys/devices/platform/charger/ADC_Charger_Voltage", vbus_buf, sizeof(vbus_buf)) > 0) {
+        vbus_mv = parse_long_prefix(vbus_buf);
+    }
+    if (read_real_sysfs("/sys/devices/platform/charger/pd_type", pd_buf, sizeof(pd_buf)) > 0) {
+        if (strstr(pd_buf, "pps") != 0 || strstr(pd_buf, "PPS") != 0 || strstr(pd_buf, "apdo") != 0) {
+            if (out_is_pd_apdo) *out_is_pd_apdo = 1;
+            return 2;
+        }
+        if (strstr(pd_buf, "normal") == 0 && pd_buf[0] != '\0' && pd_buf[0] != '\n') {
+            return 1;
+        }
+    }
+    if (vbus_mv >= 8000) {
+        if (out_is_pd_apdo) *out_is_pd_apdo = 1;
+        return 2;
+    }
+    if (vbus_mv >= 6500) return 1;
+    if (read_real_sysfs("/sys/class/power_supply/charger/type", type_buf, sizeof(type_buf)) > 0 &&
+        strstr(type_buf, "USB") == 0) {
+        return 1;
+    }
+    return 0;
+}
+
 static int synth_value(const char* path, char* out, size_t cap) {
     if (!path) return 0;
     if (ends_with(path, "/battery/online")) {
@@ -114,15 +149,26 @@ static int synth_value(const char* path, char* out, size_t cap) {
         char type_buf[64] = {0};
         if (read_real_sysfs("/sys/class/power_supply/charger/online", online_buf, sizeof(online_buf)) > 0 &&
             parse_long_prefix(online_buf) == 1) {
-            if (read_real_sysfs("/sys/class/power_supply/charger/type", type_buf, sizeof(type_buf)) > 0 &&
+            int is_apdo = 0;
+            int hv = is_fast_or_hv_charger(&is_apdo);
+            if (hv >= 2 && is_apdo) {
+                snprintf(out, cap, "19\n"); // SEC_BATTERY_CABLE_PDIC_APDO (SFC 25W/45W)
+            } else if (hv >= 1) {
+                snprintf(out, cap, "11\n"); // SEC_BATTERY_CABLE_HV_TA_CHG_LIMIT (Fast)
+            } else if (read_real_sysfs("/sys/class/power_supply/charger/type", type_buf, sizeof(type_buf)) > 0 &&
                 strstr(type_buf, "USB") != 0) {
-                snprintf(out, cap, "4\n");
+                snprintf(out, cap, "4\n");  // SEC_BATTERY_CABLE_USB
             } else {
-                snprintf(out, cap, "3\n");
+                snprintf(out, cap, "3\n");  // SEC_BATTERY_CABLE_TA
             }
         } else {
             snprintf(out, cap, "0\n");
         }
+        return 1;
+    }
+    if (ends_with(path, "/battery/hv_charger_status")) {
+        int hv = is_fast_or_hv_charger(0);
+        snprintf(out, cap, "%d\n", hv ? 1 : 0);
         return 1;
     }
     if (ends_with(path, "/battery/charge_type")) {
@@ -130,7 +176,9 @@ static int synth_value(const char* path, char* out, size_t cap) {
         char type_buf[64] = {0};
         if (read_real_sysfs("/sys/class/power_supply/charger/online", online_buf, sizeof(online_buf)) > 0 &&
             parse_long_prefix(online_buf) == 1) {
-            if (read_real_sysfs("/sys/class/power_supply/charger/type", type_buf, sizeof(type_buf)) > 0 &&
+            if (is_fast_or_hv_charger(0) > 0) {
+                snprintf(out, cap, "Fast\n");
+            } else if (read_real_sysfs("/sys/class/power_supply/charger/type", type_buf, sizeof(type_buf)) > 0 &&
                 strstr(type_buf, "USB") != 0) {
                 snprintf(out, cap, "Slow\n");
             } else {
