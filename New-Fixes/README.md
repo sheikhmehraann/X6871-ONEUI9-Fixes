@@ -959,6 +959,37 @@ dumped from the live Round 27 OneUI 9.0 boot (`Enforcing`,
     `showIncompatible` (2x).
   - SIM `GET_SIM_STATUS` retry proxy (`mSimState[0]=UNKNOWN`).
 
+### 29. Fix `tran_tp_binder` `vndbinder` crash and remaining Round 28 denials (Round 29)
+
+Applied on Stock ROM (`X6871-16.3.0.155SP22(IN009PF001AZ)`). Zero APKs or JARs
+were patched.
+
+- Confirmed via string inspection of `vendor.samsung.hardware.health-service`
+  that `ISehThermal` is obtained via `AIBinder_getExtension(tBinder.get(),
+  sehtBinder.getR())` on `android.hardware.thermal.IThermal/default`, not as
+  a standalone service. A standalone `ISehThermal/default` stub would not fix
+  `sehtBinder.get() is null`; it requires wrapping `IThermal/default` and
+  attaching the extension via `AIBinder_setExtension()`.
+- `odm.img` (`f199113af95f2b4b7773ae77c26553f0d82b5de2642b3769698d7992b63ecb6e`, `946614272` B):
+  - Appended 10 SELinux `allow` rules to `odm/etc/selinux/odm_sepolicy.cil`:
+    - `tran_tp_binder -> vndbinder_device (chr_file) {read write open ioctl map}`
+      (fixes the 4x `vendor.hardware.trantp-service` `SIGABRT` crash loop).
+    - `tran_tp_binder -> mdlog_data_file (dir) {search}`.
+    - `hal_power_default -> product_ship_prop (file) {read open getattr map}`
+      (for `vendor.samsung.hardware.hyper-service`).
+    - `system_server -> mdlog_data_file (file) {setattr}`,
+      `socket_device (dir) {write add_name}`, and
+      `sysfs_devices_block (file) {read open getattr}`.
+    - `deviceauthen` and `paytrigger -> vendor_tr_teeos_prop (file) {read open getattr map}`.
+    - `idmap -> system_data_file (file) {read open getattr}`.
+    - `logd -> boot_dram_info_prop (file) {read open getattr map}`.
+- Verification:
+  - `secilc` compiled `odm/etc/selinux/precompiled_sepolicy` with zero errors.
+  - `stage_and_pack.py --debug-adb --reuse-staged --only odm` exited `0`,
+    passed `fsck.erofs` and read-only loop-mount checks, and confirmed all 10
+    Round 29 rules inside `odm.img`.
+  - Not yet booted on DSU.
+
 ## Rebuilding
 
 ```powershell
