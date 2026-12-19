@@ -333,6 +333,57 @@ def main() -> int:
             write_text_atomic(odm_cil, cil_text.rstrip() + "\n" + rule + "\n")
             print("[odm_sepolicy.cil] added hal_health_default -> hal_thermal_service find")
 
+    # 10. Disable stock IFingerprint/default so SemFpBaseRequestClient does not
+    # crash FingerprintHandler calling ISehFingerprint$Stub$Proxy.sehRequest().
+    fp_xml = sr / "odm/etc/vintf/manifest/fingerprint-default.xml"
+    if fp_xml.is_file():
+        fp_xml.unlink()
+        print("[fingerprint-default.xml] removed incompatible stock VINTF entry")
+    fp_rc = sr / "odm/etc/init/fingerprint-default.rc"
+    if fp_rc.is_file():
+        lines = read_text(fp_rc).splitlines()
+        if "    disabled" not in lines:
+            out = []
+            for line in lines:
+                out.append(line)
+                if line.startswith("service vendor.fingerprint-default "):
+                    out.append("    disabled")
+            write_text_atomic(fp_rc, "\n".join(out) + "\n")
+            print("[fingerprint-default.rc] added disabled")
+
+    # 11. Disable fabric_crypto (SIGABRT: Not found Fkeymaster service).
+    fab_rc = pr / "system/system/etc/init/fabric_crypto.rc"
+    if fab_rc.is_file():
+        lines = read_text(fab_rc).splitlines()
+        if "    disabled" not in lines:
+            out = []
+            for line in lines:
+                out.append(line)
+                if line.startswith("service fabric_crypto "):
+                    out.append("    disabled")
+            write_text_atomic(fab_rc, "\n".join(out) + "\n")
+            print("[fabric_crypto.rc] added disabled")
+
+    # 12. Create /data/overlays/preferences and /data/log/summary in init.rc
+    init_rc = pr / "system/system/etc/init/hw/init.rc"
+    if init_rc.is_file():
+        lines = read_text(init_rc).splitlines()
+        has_ov = any(l.strip().startswith("mkdir /data/overlays/preferences ") for l in lines)
+        has_log = any(l.strip().startswith("mkdir /data/log/summary ") for l in lines)
+        out = []
+        changed = False
+        for line in lines:
+            out.append(line)
+            if not has_ov and line.strip().startswith("mkdir /data/overlays "):
+                out.append("    mkdir /data/overlays/preferences 0775 system system")
+                changed = True
+            if not has_log and line.strip().startswith("mkdir /data/log "):
+                out.append("    mkdir /data/log/summary 0775 system log")
+                changed = True
+        if changed:
+            write_text_atomic(init_rc, "\n".join(out) + "\n")
+            print("[init.rc] added /data/overlays/preferences and /data/log/summary")
+
     print("APPLY_SNAP_DONE")
     return 0
 

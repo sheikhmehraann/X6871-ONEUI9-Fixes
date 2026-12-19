@@ -47,6 +47,14 @@ Round 2 DSU boot had working ADB and captured `snap_logcat.log` + `pmsg-ramoops-
 - `system/system/lib64/libvibratorservice.so`: added `0x1A528`, `0x1A604`, `0x1A6E0`, `0x1A7BC` (now `18/18` `getSehHal()` call sites guarded).
 - `system/system/etc/selinux/plat_file_contexts`: added `ss_conn_daemon2` and `perfsdkserver` (`dnsproxyd_socket`).
 
+## Round 4 Fixes (`FingerprintHandler` `ISehFingerprint` Crash & `fabric_crypto`)
+
+After fixing `supportsHapticEngine()`, `system_server` progressed to `FingerprintHandler` and threw `IllegalArgumentException` in `ISehFingerprint$Stub$Proxy.sehRequest()` against stock `IFingerprint/default`. `fabric_crypto` also aborted every 5s (`Not found Fkeymaster service`), and `dumpstate` aborted on `/data/log`.
+
+- `odm/etc/vintf/manifest/fingerprint-default.xml` & `odm/etc/init/fingerprint-default.rc`: removed the incompatible stock VINTF entry and disabled `vendor.fingerprint-default` for minimal boot.
+- `system/system/etc/init/fabric_crypto.rc`: added `disabled` to stop the 5s `SIGABRT` loop.
+- `system/system/etc/init/hw/init.rc`: added `mkdir /data/overlays/preferences` and `mkdir /data/log/summary`.
+
 ## Rebuilding
 
 ```powershell
