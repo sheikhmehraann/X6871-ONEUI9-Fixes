@@ -1,7 +1,7 @@
-# Packed EROFS images on device (Round 18: vendor.img and odm.img repacked)
+# Packed EROFS images on device (Round 21: odm.img updated; vendor.img unchanged)
 # Output directory: /storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/
 834e8d6cbd5f496e3f4ac408446eca9655ba0d2efd23ff8b7d1305a743388c5c  system.img  # 3461050368 bytes (Round 16)
 abbb1c4510e05e74813b61b47b621042dec079dddc58c253bece180f79e45ef3  system_ext.img  # 285073408 bytes (Round 16)
 ff0582cedd5a84d8eca417024d146f01d410d498942b32923c70ba192ca37a6f  product.img  # 1573928960 bytes (Round 16)
-661870226d87088e976fd1c77cce9c6fedaf4c5966969d0b45bddcb026ead3f7  vendor.img  # Round 18
-888de304e386ec442e55be6fad20db5c1a7b5bcd484438bd7b757ace2b1fe890  odm.img  # Round 18
+661870226d87088e976fd1c77cce9c6fedaf4c5966969d0b45bddcb026ead3f7  vendor.img  # Round 18 (unchanged)
+bc9d31af849a7c26c219dc1b7175c66a33008d7be699c88c5e041c71977a30bd  odm.img  # Round 21

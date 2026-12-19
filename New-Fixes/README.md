@@ -474,6 +474,30 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
     and `UiccController` did not retry after `RADIO_STATE_ON`, leaving
     `mSimState[0]=UNKNOWN`.
 
+### 21. Bake one-shot `vendor.ril-daemon-mtk` boot restart into `odm.img` (Round 21)
+
+- Added `on property:sys.boot_completed=1` -> `restart vendor.ril-daemon-mtk`
+  to `odm/etc/init/fingerprint-default.rc` so `mtkfusionrild` re-fires
+  `SIM_STATUS_CHANGED_IND` and `RADIO_STATE_CHANGED` after `com.android.phone`
+  has linked, bringing Jio True5G NR SA `IN_SERVICE` and `GET_SLOT_STATUS`
+  ICCID automatically on boot with zero APK patching.
+- Checked `vendor/etc/init/nfc2-service-nxp.rc`: `vendor.nfc_hal_service`
+  already had `disabled` (so `vendor.img` stayed bit-for-bit identical at
+  `661870226d87088e976fd1c77cce9c6fedaf4c5966969d0b45bddcb026ead3f7`; it is
+  started separately by `vendor.tran_nfc_hal_launcher`).
+- Repacked `odm.img`
+  (`bc9d31af849a7c26c219dc1b7175c66a33008d7be699c88c5e041c71977a30bd`) to
+  `/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/` and verified with
+  `fsck.erofs` and a read-only loop mount.
+- Still open (documented in Round 19/20, no APK patching performed):
+  - `IRadioSim/slot1` proxy to retry `GET_SIM_STATUS` after `RADIO_STATE_ON`
+    (fixes `mSimState[0]=UNKNOWN`).
+  - `IHealth` / `ISehHealth` HAL shim to fix `getProperty(4)` returning
+    `LONG_MIN` and scale `charge_full` `500000` -> `5000000` uAh, plus a
+    standalone RRO overlay for Settings' `Typical: 6000` -> `5000 mAh` label.
+  - Disable `vendor.tran_nfc_hal_launcher` in `vendor` to silence the NFC
+    HAL `SIGABRT`.
+
 ## Rebuilding
 
 ```powershell
