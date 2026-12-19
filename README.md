@@ -227,3 +227,26 @@ python src\stage_and_pack.py --debug-adb
 5. **Display brightness, auto-brightness, color mode, eye comfort, and refresh rate (`src/build_power_overlay.py`, `src/apply_snap_oneui_fixes.py`)**:
    - Extended `X6871OneUI9PowerOverlay.apk` (`res/values/config.xml`) to override `m3q_rro.apk` with `X6871` brightness range (`0.0..1.0`, max `255`), matching 2-point `config_screenBrightnessBacklight`, `config_screenBrightnessNits`, and `config_screenBrightnessNitsPrivacy` (`[5, 550]`, required by `BrightnessMappingStrategy.create`), `config_dynamic_automatic_brightness_available=false`, `X6871` stock 17-point auto-brightness lux/nits curve, `config_availableColorModes=[0, 7, 9]`, `config_nightDisplayAvailable=true`, `config_defaultPeakRefreshRate=120`, and `config_defaultRefreshRate=60`.
    - Updated `floating_feature.xml` (`SEC_FLOATING_FEATURE_LCD_CONFIG_HFR_MODE=1`, `SEC_FLOATING_FEATURE_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE=60,120`, `SEC_FLOATING_FEATURE_LCD_SUPPORT_MDNIE_HW=FALSE`).
+
+## Round 21 (Display bridge, 5G Only menu, 45W lockscreen timing, Signal bars HAL, and SIM 2 prep)
+
+1. **Display brightness, auto-brightness, screen color mode, eye comfort, and refresh rate (`src/build_power_overlay.py`, `src/apply_snap_oneui_fixes.py`)**:
+   - Updated `config_availableColorModes` in `X6871OneUI9PowerOverlay.apk` from SurfaceFlinger values `[0, 7, 9]` to Android `ColorDisplayManager` mode IDs `[0, 1, 2, 3]` so `service call color_display 18 i32 <mode>` switches color modes cleanly (`Color mode: 0` Natural / `Color mode: 2` Vivid).
+   - Added `/system/system/bin/x6871_display_bridge.sh` and `/system/system/etc/init/x6871_display_bridge.rc` to bridge Samsung Settings keys (`blue_light_filter`, `blue_light_filter_opacity`, `screen_mode_setting`, `refresh_rate_mode`) to `night_display_activated`, `night_display_color_temperature`, `color_display`, `peak_refresh_rate`, and `min_refresh_rate`.
+   - Verified live on DSU: Eye Comfort (`Activated: true`, `Color temp: 3350`), Screen Color Mode (`0` / `2`), Refresh Rate (`60.0` / `120.00001`), Brightness (`lcd-backlight/brightness` `383` / `4010` of `5119`), and Auto-Brightness (`AutomaticBrightnessController$3` active on `stk35f62_als`).
+
+2. **5G Only / NR Only in native Network mode menu (`src/apply_snap_oneui_fixes.py`)**:
+   - Reverse-engineered `TelephonyUI.apk` (`NetworkModePreference`, `Ly3/w`, `Ly3/e`, `Ly3/h0`) and `framework.jar` (`SemCarrierFeature`, `FeatureUtil`, `SecCarrier`, `TextDecoder`).
+   - Generated Samsung `TextDecoder`-encoded (`gzip` + `salts` + `shifts`) `/system/system/etc/carrier/customer_carrier_feature.json` with `CarrierFeature_VoiceCall_ConfigNetworkList=ADD_5GONLY`, plus `persist.radio.def_network=26,26`, `persist.sys.nw_path=/system/etc/carrier`, `mdc.system.nw_path=/system/etc/carrier`, and `persist.sys.matched_code=UKN` in `system/system/build.prop`.
+   - Verified live on DSU: `Mobile networks -> Network mode` shows `5G preferred`, `LTE preferred`, `3G preferred`, `LTE only`, and `5G only` without patching any APK.
+
+3. **45W Super Fast Charging 2.0 on lock screen (`src/build_health_shim.py`)**:
+   - Reverse-engineered `SystemUI.apk` (`KeyguardIndicationController$BaseKeyguardCallback.onRefreshBatteryInfo`): `mIsNeededShowChargingType` is only set `true` for 3000 ms when `mPowerPluggedIn` transitions `false -> true`. On MTK PD/PPS chargers, PD negotiation completes 1-2 seconds after `charger/online` becomes `1`, so `hv_charger_status=4` arrived after `mPowerPluggedIn` was already `true`.
+   - Added a 2200 ms PD/PPS settle window (`is_plug_settling()`) in `libseh_health_shim.so` so `/battery/online` stays `1` (`NONE`) and `/battery/status` stays `Discharging` until PD/PPS negotiates (`hv >= 2 && is_apdo`) or 2200 ms elapses, ensuring `mPowerPluggedIn` flips `false -> true` with `hv_charger_status=4` already active. Rebuilt `libseh_health_shim.so` (`33360` bytes, exit 0); requires physical 45W charger test.
+
+4. **Status bar signal bars (`src/seh_radio_sim_hal.cpp`, `src/apply_snap_oneui_fixes.py`)**:
+   - Reverse-engineered `SystemUI.apk`, `framework.jar`, and `telephony-common.jar`: `SystemUI` calls `SignalStrength.getVendorLevel()`, which reads `mSignalBarInfos` populated by `vendor.samsung.hardware.radio.network.ISehRadioNetwork` (`setResponseFunctions` tx `21`, `ISehRadioNetworkIndication.signalLevelInfoChanged` tx `14`, `SehSignalBar`).
+   - Added `ISehRadioNetwork/slot1` and `ISehRadioNetwork/slot2` registration, `seh-radio-sim.xml`, and `vendor_service_contexts` entries (`hal_radio_service`). Rebuilt `vendor.samsung.hardware.radio.sim-service` (`9712` bytes, exit 0). Cannot be tested live on DSU until `vendor.img` is repacked because `servicemanager` loads `vendor_service_contexts` only at boot.
+
+5. **SIM 2 (`src/seh_radio_sim_hal.cpp`, `src/apply_snap_oneui_fixes.py`)**:
+   - Set distinct slot 2 `iccid` in `seh_radio_sim_hal.cpp` and `nfc.product.support.esim=0` + `ro.telephony.sim_slots.count=2` in `vendor/build.prop` / `odm/etc/build.prop` (pending `vendor.img` repack; live `radio` logs showed `RadioConfig` mapping logical slot 1 to physical slot 2 eSIM while `mtkfusionrild` reported `CARDSTATE_ABSENT` on `physicalSlotIndex=1`).

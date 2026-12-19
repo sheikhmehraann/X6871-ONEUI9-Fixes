@@ -4,6 +4,8 @@ Minimal-boot patcher for Galaxy S26 Ultra (SM-S948B, OneUI 9.0 Snapdragon)
 onto Infinix GT 20 Pro (X6871, MT6895) staged DNA trees.
 """
 import argparse
+import gzip
+import json
 import os
 import re
 import shutil
@@ -759,6 +761,12 @@ def main() -> int:
             '        <fqname>ISehRadioSim/slot1</fqname>\n'
             '        <fqname>ISehRadioSim/slot2</fqname>\n'
             '    </hal>\n'
+            '    <hal format="aidl">\n'
+            '        <name>vendor.samsung.hardware.radio.network</name>\n'
+            '        <version>1</version>\n'
+            '        <fqname>ISehRadioNetwork/slot1</fqname>\n'
+            '        <fqname>ISehRadioNetwork/slot2</fqname>\n'
+            '    </hal>\n'
             '</manifest>\n'
         ))
         ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/vintf/manifest/seh-radio-sim\.xml u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/vintf/manifest/seh-radio-sim\.xml")
@@ -767,7 +775,140 @@ def main() -> int:
         if vsc.is_file():
             ensure_config_line(vsc, "vendor.samsung.hardware.radio.sim.ISehRadioSim/slot1\tu:object_r:hal_radio_service:s0", "vendor.samsung.hardware.radio.sim.ISehRadioSim/slot1")
             ensure_config_line(vsc, "vendor.samsung.hardware.radio.sim.ISehRadioSim/slot2\tu:object_r:hal_radio_service:s0", "vendor.samsung.hardware.radio.sim.ISehRadioSim/slot2")
-        print("[radio] installed libmtkrillog.so + ISehRadioSim HAL + VINTF + init RC")
+            ensure_config_line(vsc, "vendor.samsung.hardware.radio.network.ISehRadioNetwork/slot1\tu:object_r:hal_radio_service:s0", "vendor.samsung.hardware.radio.network.ISehRadioNetwork/slot1")
+            ensure_config_line(vsc, "vendor.samsung.hardware.radio.network.ISehRadioNetwork/slot2\tu:object_r:hal_radio_service:s0", "vendor.samsung.hardware.radio.network.ISehRadioNetwork/slot2")
+        print("[radio] installed libmtkrillog.so + ISehRadioSim/ISehRadioNetwork HAL + VINTF + init RC")
+
+    # Install display_bridge daemon to sync OneUI Eye Comfort, Screen Mode, and Refresh Rate
+    # with Android ColorDisplayManager and DisplayModeDirector.
+    db_sh = pr / "system/system/bin/x6871_display_bridge.sh"
+    write_text_atomic(db_sh, (
+        "#!/system/bin/sh\n"
+        "prev_blf=\"\"\n"
+        "prev_op=\"\"\n"
+        "prev_sm=\"\"\n"
+        "prev_rr=\"\"\n"
+        "while true; do\n"
+        "  blf=$(settings get system blue_light_filter 2>/dev/null)\n"
+        "  op=$(settings get system blue_light_filter_opacity 2>/dev/null)\n"
+        "  sm=$(settings get system screen_mode_setting 2>/dev/null)\n"
+        "  rr=$(settings get system refresh_rate_mode 2>/dev/null)\n"
+        "  if [ \"$blf\" != \"$prev_blf\" ] || [ \"$op\" != \"$prev_op\" ]; then\n"
+        "    if [ \"$blf\" = \"1\" ]; then\n"
+        "      settings put secure night_display_activated 1\n"
+        "      case \"$op\" in\n"
+        "        [0-9]|10) temp=$((4500 - op * 230)); settings put secure night_display_color_temperature \"$temp\" ;;\n"
+        "      esac\n"
+        "    elif [ \"$blf\" = \"0\" ]; then\n"
+        "      settings put secure night_display_activated 0\n"
+        "    fi\n"
+        "    prev_blf=\"$blf\"; prev_op=\"$op\"\n"
+        "  fi\n"
+        "  if [ \"$sm\" != \"$prev_sm\" ]; then\n"
+        "    if [ \"$sm\" = \"4\" ]; then\n"
+        "      service call color_display 18 i32 2 >/dev/null 2>&1\n"
+        "    elif [ \"$sm\" = \"3\" ]; then\n"
+        "      service call color_display 18 i32 0 >/dev/null 2>&1\n"
+        "    fi\n"
+        "    prev_sm=\"$sm\"\n"
+        "  fi\n"
+        "  if [ \"$rr\" != \"$prev_rr\" ]; then\n"
+        "    if [ \"$rr\" = \"0\" ]; then\n"
+        "      settings put system peak_refresh_rate 60.0\n"
+        "      settings put system min_refresh_rate 60.0\n"
+        "    elif [ \"$rr\" = \"1\" ] || [ \"$rr\" = \"2\" ]; then\n"
+        "      settings put system peak_refresh_rate 120.0\n"
+        "      settings put system min_refresh_rate 60.0\n"
+        "    fi\n"
+        "    prev_rr=\"$rr\"\n"
+        "  fi\n"
+        "  sleep 1\n"
+        "done\n"
+    ))
+    os.chmod(db_sh, 0o755)
+    db_rc = pr / "system/system/etc/init/x6871_display_bridge.rc"
+    write_text_atomic(db_rc, (
+        "service x6871_display_bridge /system/bin/sh /system/bin/x6871_display_bridge.sh\n"
+        "    class late_start\n"
+        "    user root\n"
+        "    group root system\n"
+        "    seclabel u:r:su:s0\n"
+    ))
+    os.chmod(db_rc, 0o644)
+    pfc = pr / "system/system/etc/selinux/plat_file_contexts"
+    sfc = pr / "config/system_file_contexts"
+    sfs = pr / "config/system_fs_config"
+    for fc in (pfc, sfc):
+        if fc.is_file():
+            ensure_config_line(fc, r"/system/bin/x6871_display_bridge\.sh u:object_r:system_file:s0", r"/system/bin/x6871_display_bridge\.sh")
+            ensure_config_line(fc, r"/system/etc/init/x6871_display_bridge\.rc u:object_r:system_file:s0", r"/system/etc/init/x6871_display_bridge\.rc")
+    if sfs.is_file():
+        ensure_config_line(sfs, "system/bin/x6871_display_bridge.sh 0 2000 0755", "system/bin/x6871_display_bridge.sh")
+        ensure_config_line(sfs, "system/etc/init/x6871_display_bridge.rc 0 0 0644", "system/etc/init/x6871_display_bridge.rc")
+    print("[display] installed x6871_display_bridge.sh + init RC")
+
+    # Install Samsung TextDecoder-encoded customer_carrier_feature.json to expose
+    # native "5G only" (NR Only) in TelephonyUI Network mode menu without APK patching.
+    _salts = [65, 197, 33, 222, 107, 28, 149, 55, 78, 17, 175, 6, 176, 135, 221, 233, 72, 122, 193, 213, 68, 119, 178, 145, 196, 31, 60, 57, 92, 168, 156, 187, 150, 91, 69, 93, 110, 23, 93, 53, 212, 205, 64, 176, 46, 2, 252, 12, 211, 80, 212, 221, 145, 228, 190, 140, 39, 2, 229, 211, 204, 125, 39, 66, 166, 63, 151, 189, 84, 199, 252, 252, 101, 166, 81, 10, 223, 1, 67, 199, 185, 18, 182, 102, 96, 167, 64, 239, 54, 162, 172, 190, 14, 119, 121, 2, 178, 177, 89, 63, 93, 109, 178, 205, 66, 220, 32, 86, 3, 198, 241, 92, 58, 2, 167, 176, 243, 255, 122, 252, 48, 63, 212, 59, 100, 214, 211, 59, 249, 239, 202, 34, 202, 71, 192, 230, 169, 176, 239, 212, 218, 144, 70, 10, 150, 95, 232, 252, 138, 45, 171, 243, 85, 25, 154, 137, 13, 219, 116, 46, 187, 59, 42, 166, 218, 151, 101, 137, 220, 97, 253, 194, 165, 159, 131, 17, 14, 106, 184, 137, 99, 111, 20, 18, 229, 113, 64, 232, 74, 196, 156, 26, 56, 212, 186, 12, 205, 156, 224, 245, 26, 48, 139, 98, 163, 51, 231, 177, 225, 97, 87, 151, 192, 7, 243, 155, 33, 134, 5, 152, 89, 212, 139, 63, 176, 250, 185, 146, 227, 151, 116, 107, 163, 91, 215, 243, 20, 141, 178, 43, 79, 134, 6, 102, 224, 52, 138, 205, 72, 152, 41, 218, 124, 72, 130, 221]
+    _shifts = [1, 1, 0, 2, 2, 4, 5, 0, 4, 7, 1, 6, 5, 3, 3, 1, 2, 5, 0, 6, 2, 2, 4, 2, 2, 3, 0, 2, 1, 2, 4, 3, 4, 0, 0, 0, 3, 5, 3, 1, 6, 5, 6, 1, 1, 1, 0, 0, 3, 2, 7, 7, 5, 6, 7, 3, 5, 1, 0, 7, 6, 3, 6, 5, 4, 5, 3, 5, 1, 3, 3, 1, 5, 4, 1, 0, 0, 2, 6, 6, 6, 6, 4, 0, 1, 1, 0, 5, 5, 4, 2, 4, 6, 1, 7, 1, 2, 1, 1, 6, 5, 4, 7, 6, 5, 1, 6, 7, 0, 2, 6, 3, 1, 7, 1, 1, 7, 4, 0, 4, 2, 5, 3, 1, 1, 5, 6, 0, 3, 5, 3, 6, 5, 7, 2, 5, 6, 6, 2, 2, 3, 6, 0, 4, 3, 2, 0, 2, 2, 3, 5, 3, 3, 2, 5, 5, 5, 1, 3, 1, 1, 1, 4, 5, 1, 6, 2, 4, 7, 1, 4, 6, 0, 6, 4, 3, 2, 6, 1, 6, 3, 2, 1, 6, 7, 3, 2, 1, 1, 5, 6, 7, 2, 2, 2, 7, 4, 6, 7, 5, 3, 1, 4, 2, 7, 1, 6, 2, 4, 1, 5, 6, 5, 4, 5, 0, 1, 1, 6, 3, 7, 2, 0, 2, 5, 0, 1, 3, 3, 2, 6, 7, 7, 2, 5, 6, 0, 4, 1, 2, 5, 3, 7, 6, 5, 2, 5, 2, 0, 1, 3, 1, 4, 3, 4, 2]
+    _cf_data = {
+        "version": "1",
+        "mapped_cid_version": "1",
+        "specific": [
+            {
+                "canonical_id": -1,
+                "feature": {
+                    "CarrierFeature_Common_CarrierGroup": "UKN",
+                    "CarrierFeature_VoiceCall_ConfigNetworkList": "ADD_5GONLY",
+                },
+            },
+            {
+                "canonical_id": 0,
+                "feature": {
+                    "CarrierFeature_Common_CarrierGroup": "UKN",
+                    "CarrierFeature_VoiceCall_ConfigNetworkList": "ADD_5GONLY",
+                },
+            },
+        ],
+        "customer": [
+            {
+                "carrier_group": "UKN",
+                "feature": {
+                    "CarrierFeature_VoiceCall_ConfigNetworkList": "ADD_5GONLY",
+                },
+            }
+        ],
+    }
+    _gz = gzip.compress(json.dumps(_cf_data, separators=(",", ":")).encode("utf-8"))
+    _enc = bytearray(len(_gz))
+    for _i, _b in enumerate(_gz):
+        _k = _i % 256
+        _x = _b ^ _salts[_k]
+        _s = _shifts[_k]
+        _enc[_i] = ((_x >> _s) | (_x << (8 - _s))) & 0xFF if _s else _x
+    cf_dir = pr / "system/system/etc/carrier"
+    cf_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(cf_dir, 0o755)
+    cf_path = cf_dir / "customer_carrier_feature.json"
+    cf_tmp = cf_path.with_name(cf_path.name + ".tmp_ephs")
+    cf_tmp.write_bytes(bytes(_enc))
+    os.replace(cf_tmp, cf_path)
+    os.chmod(cf_path, 0o644)
+    for fc in (pfc, sfc):
+        if fc.is_file():
+            ensure_config_line(fc, r"/system/etc/carrier(/.*)? u:object_r:system_file:s0", r"/system/etc/carrier")
+    if sfs.is_file():
+        ensure_config_line(sfs, "system/etc/carrier 0 0 0755", "system/etc/carrier ")
+        ensure_config_line(sfs, "system/etc/carrier/customer_carrier_feature.json 0 0 0644", "system/etc/carrier/customer_carrier_feature.json")
+    sys_bp = pr / "system/system/build.prop"
+    if sys_bp.is_file():
+        patch_prop_file(sys_bp, {
+            "persist.radio.def_network=": "persist.radio.def_network=26,26",
+            "persist.sys.nw_path=": "persist.sys.nw_path=/system/etc/carrier",
+            "mdc.system.nw_path=": "mdc.system.nw_path=/system/etc/carrier",
+            "persist.sys.matched_code=": "persist.sys.matched_code=UKN",
+        })
+    print("[carrier] installed encoded customer_carrier_feature.json (ADD_5GONLY) + persist.radio.def_network=26,26")
 
     # Full Samsung identity in vendor/build.prop and odm/etc/build.prop
     sam_fp = "samsung/m3qxxx/m3q:17/CP2A.260605.016/S948BXXS7BZL3:user/release-keys"
@@ -791,6 +932,8 @@ def main() -> int:
         "ro.product.odm.model=": "ro.product.odm.model=SM-S948B",
         "ro.odm.build.fingerprint=": f"ro.odm.build.fingerprint={sam_fp}",
         "ro.product.board=": "ro.product.board=m3q",
+        "nfc.product.support.esim=": "nfc.product.support.esim=0",
+        "ro.telephony.sim_slots.count=": "ro.telephony.sim_slots.count=2",
     }
     drop_prefixes = ("ro.tr_build.bom=", "ro.tran.odm.version=")
     for prop_path in (sr / "vendor/build.prop", sr / "odm/etc/build.prop"):

@@ -54,8 +54,9 @@ CONFIG_XML = """<?xml version="1.0" encoding="utf-8"?>
     <integer name="config_defaultRefreshRate">60</integer>
     <integer-array name="config_availableColorModes">
         <item>0</item>
-        <item>7</item>
-        <item>9</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
     </integer-array>
     <integer-array name="config_screenBrightnessBacklight">
         <item>0</item>

@@ -38,9 +38,16 @@ static const char* kRespDesc = "vendor.samsung.hardware.radio.sim.ISehRadioSimRe
 static const char* kIfHash = "e94363ef2041c98feabe84e756d983ad196394e8";
 static const int32_t kIfVersion = 1;
 
+static const char* kNetIfDesc = "vendor.samsung.hardware.radio.network.ISehRadioNetwork";
+static const char* kNetRespDesc = "vendor.samsung.hardware.radio.network.ISehRadioNetworkResponse";
+static const char* kNetIndDesc = "vendor.samsung.hardware.radio.network.ISehRadioNetworkIndication";
+static const char* kNetIfHash = "0fc15a1faf82e2c79f263a7fd6e8b5ffba3644f3";
+
 enum {
     TX_GET_ICC_CARD_STATUS = 1,
     TX_SET_RESPONSE_FUNCTIONS = 13,
+    TX_NET_SET_RESPONSE_FUNCTIONS = 21,
+    TX_NET_SIGNAL_LEVEL_INFO_CHANGED = 14,
     TX_GET_INTERFACE_VERSION = 0xffffff,
     TX_GET_INTERFACE_HASH = 0xfffffe,
 };
@@ -49,14 +56,18 @@ struct SlotState {
     int slot_id;
     void* resp_binder;
     void* ind_binder;
+    void* net_resp_binder;
+    void* net_ind_binder;
     uint64_t lock_words[8];
 };
 
 static SlotState g_slots[2] = {
-    {0, nullptr, nullptr, {0}},
-    {1, nullptr, nullptr, {0}},
+    {0, nullptr, nullptr, nullptr, nullptr, {0}},
+    {1, nullptr, nullptr, nullptr, nullptr, {0}},
 };
 static void* g_resp_cls = nullptr;
+static void* g_net_resp_cls = nullptr;
+static void* g_net_ind_cls = nullptr;
 
 static int32_t write_str(void* p, const char* s) {
     return AParcel_writeString(p, s, s ? (int32_t)strlen(s) : -1);
@@ -143,7 +154,7 @@ static void send_icc_card_status_response(SlotState* st, int32_t serial) {
     }
 
     write_str(in_p, present ? "3B9E96801FC78031E073FE211B66D0022A861300BD" : ""); // atr
-    write_str(in_p, present ? "89918600400111878214" : "");                       // iccid
+    write_str(in_p, present ? (st->slot_id == 0 ? "89918600400111878214" : "89918600400111878215") : ""); // iccid
     write_str(in_p, "");                                                          // eid
 
     // SehSlotPortMapping (typed object: non-null = 1)
@@ -217,6 +228,69 @@ static int32_t handle_transact(SlotState* st, uint32_t code, const void* in, voi
     return 0;
 }
 
+static void send_signal_level_info(SlotState* st, int32_t bar) {
+    pthread_mutex_lock(st->lock_words);
+    void* ind = st->net_ind_binder;
+    if (ind) AIBinder_incStrong(ind);
+    pthread_mutex_unlock(st->lock_words);
+    if (!ind) return;
+
+    void* in_p = nullptr;
+    if (AIBinder_prepareTransaction(ind, &in_p) == 0 && in_p) {
+        AParcel_writeInt32(in_p, 1); // SehRadioIndicationType::UNSOLICITED = 1
+        AParcel_writeInt32(in_p, 1); // non-null SehSignalBar
+        int32_t pos = begin_parcelable(in_p);
+        for (int i = 0; i < 7; i++) AParcel_writeInt32(in_p, bar);
+        end_parcelable(in_p, pos);
+        void* out_p = nullptr;
+        int32_t rc = AIBinder_transact(ind, TX_NET_SIGNAL_LEVEL_INFO_CHANGED, &in_p, &out_p, 0);
+        __android_log_print(4, kTag, "slot%d signalLevelInfoChanged(%d) -> rc=%d", st->slot_id + 1, bar, rc);
+    }
+    AIBinder_decStrong(ind);
+}
+
+static int32_t handle_net_transact(SlotState* st, uint32_t code, const void* in, void* out) {
+    if (code == TX_GET_INTERFACE_VERSION) {
+        AParcel_writeInt32(out, 0);
+        AParcel_writeInt32(out, kIfVersion);
+        return 0;
+    }
+    if (code == TX_GET_INTERFACE_HASH) {
+        AParcel_writeInt32(out, 0);
+        write_str(out, kNetIfHash);
+        return 0;
+    }
+    if (code == TX_NET_SET_RESPONSE_FUNCTIONS) {
+        void* resp = nullptr;
+        void* ind = nullptr;
+        AParcel_readStrongBinder(in, &resp);
+        AParcel_readStrongBinder(in, &ind);
+        if (resp && g_net_resp_cls) AIBinder_associateClass(resp, g_net_resp_cls);
+        if (ind && g_net_ind_cls) AIBinder_associateClass(ind, g_net_ind_cls);
+        pthread_mutex_lock(st->lock_words);
+        if (st->net_resp_binder) AIBinder_decStrong(st->net_resp_binder);
+        if (st->net_ind_binder) AIBinder_decStrong(st->net_ind_binder);
+        st->net_resp_binder = resp;
+        st->net_ind_binder = ind;
+        pthread_mutex_unlock(st->lock_words);
+        AParcel_writeInt32(out, 0);
+        send_signal_level_info(st, 4);
+        return 0;
+    }
+    AParcel_writeInt32(out, 0);
+    return 0;
+}
+
+static int32_t on_net_transact_slot0(void* b, uint32_t code, const void* in, void* out) {
+    (void)b;
+    return handle_net_transact(&g_slots[0], code, in, out);
+}
+
+static int32_t on_net_transact_slot1(void* b, uint32_t code, const void* in, void* out) {
+    (void)b;
+    return handle_net_transact(&g_slots[1], code, in, out);
+}
+
 static int32_t on_transact_slot0(void* b, uint32_t code, const void* in, void* out) {
     (void)b;
     return handle_transact(&g_slots[0], code, in, out);
@@ -242,7 +316,18 @@ int main(void) {
 
     int32_t r0 = AServiceManager_addService(b0, "vendor.samsung.hardware.radio.sim.ISehRadioSim/slot1");
     int32_t r1 = AServiceManager_addService(b1, "vendor.samsung.hardware.radio.sim.ISehRadioSim/slot2");
-    __android_log_print(4, kTag, "registered ISehRadioSim/slot1=%d slot2=%d", r0, r1);
+
+    void* ncls0 = AIBinder_Class_define(kNetIfDesc, on_create, on_destroy, on_net_transact_slot0);
+    void* ncls1 = AIBinder_Class_define(kNetIfDesc, on_create, on_destroy, on_net_transact_slot1);
+    g_net_resp_cls = AIBinder_Class_define(kNetRespDesc, on_create, on_destroy, on_transact);
+    g_net_ind_cls = AIBinder_Class_define(kNetIndDesc, on_create, on_destroy, on_transact);
+    void* nb0 = AIBinder_new(ncls0, &g_slots[0]);
+    void* nb1 = AIBinder_new(ncls1, &g_slots[1]);
+    AIBinder_markVintfStability(nb0);
+    AIBinder_markVintfStability(nb1);
+    int32_t nr0 = AServiceManager_addService(nb0, "vendor.samsung.hardware.radio.network.ISehRadioNetwork/slot1");
+    int32_t nr1 = AServiceManager_addService(nb1, "vendor.samsung.hardware.radio.network.ISehRadioNetwork/slot2");
+    __android_log_print(4, kTag, "registered ISehRadioSim=%d,%d ISehRadioNetwork=%d,%d", r0, r1, nr0, nr1);
 
     ABinderProcess_joinThreadPool();
     return 0;
