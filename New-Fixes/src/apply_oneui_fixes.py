@@ -328,15 +328,25 @@ def main() -> int:
             else:
                 print("[health HAL vintf] already version 5")
 
-    # Round 23: label /dev/socket/imsd so init can bind it (stops 5x imsd exit 1).
+    # Round 23/25: label OneUI and MTK sockets so init can bind them
+    # (stops 5x imsd exit 1, 30x perfmond loops, and 38x socket_device denials).
     plat_fc = pr / "system/system/etc/selinux/plat_file_contexts"
     if plat_fc.is_file():
-        text = read_text(plat_fc)
-        entry = "/dev/socket/imsd\tu:object_r:dnsproxyd_socket:s0"
-        if not any(l.strip().startswith("/dev/socket/imsd") for l in text.splitlines()):
-            sep = "" if (not text or text.endswith("\n")) else "\n"
-            write_text_atomic(plat_fc, text + sep + entry + "\n")
-            print("[plat_file_contexts] added /dev/socket/imsd")
+        lines = read_text(plat_fc).splitlines()
+        sock_entries = [
+            ("/dev/socket/imsd", "/dev/socket/imsd\tu:object_r:dnsproxyd_socket:s0"),
+            ("/dev/socket/perfmond", "/dev/socket/perfmond\tu:object_r:dnsproxyd_socket:s0"),
+            ("/dev/socket/perfmon_send", "/dev/socket/perfmon_send\tu:object_r:dnsproxyd_socket:s0"),
+            ("/dev/socket/vendor.bip_ap", "/dev/socket/vendor.bip_ap\tu:object_r:dnsproxyd_socket:s0"),
+        ]
+        added = 0
+        for key, entry in sock_entries:
+            if not any(l.strip().startswith(key) for l in lines):
+                lines.append(entry)
+                added += 1
+        if added:
+            write_text_atomic(plat_fc, "\n".join(lines) + "\n")
+            print(f"[plat_file_contexts] added_sockets={added}")
 
     # Round 23: create /data/overlays/preferences and /data/log/summary in init
     # context (fails with Permission denied when run from odm/vendor_init).

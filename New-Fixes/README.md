@@ -763,6 +763,41 @@ lines, `dmesg`: 22,713 lines, `events`: 5,128 lines).
 - `RILClient` logs 138x `Connect_RILD_Internal: Connection refused` (Samsung
   RILD socket missing on MTK).
 
+### 25. Apply Round 24 socket labels and SELinux rules, repack `system.img` and `odm.img` (Round 25)
+
+Applied on Stock ROM (`X6871-16.3.0.155SP22(IN009PF001AZ)`) and persisted in
+`New-Fixes/src/apply_oneui_fixes.py`. Zero APKs or JARs were patched.
+
+- `system.img` (`76932796efde4928a16d2c1df5911285722819a62b4fab729390620bacad35ff`, `3461050368` B):
+  - Added `/dev/socket/perfmond`, `/dev/socket/perfmon_send`, and
+    `/dev/socket/vendor.bip_ap` labeled `u:object_r:dnsproxyd_socket:s0` in
+    `system/system/etc/selinux/plat_file_contexts` (stops 38x
+    `init -> socket_device {create}` denials, 30x `perfmond` restart loops,
+    and `vendor.bip_ap` bind failure).
+- `odm.img` (`c00fca77bc64f0f2319a5b250969d3324b717bd7b2fd34b503fcbdbf09b16b95`, `946614272` B):
+  - Appended 13 SELinux `allow` rules to `odm/etc/selinux/odm_sepolicy.cil`
+    covering `connsyslogger` (`consyslog_data_file`, `sysfs_boot_info`),
+    `system_app` (`at_distributor`, `cgroup`, `sysfs_devices_block`,
+    `efs_file`), `hal_health_default` (`sysfs_tran_auto_test`, `block_device`,
+    `boot_status_prop`), `platform_app_36 sec_data_file`,
+    `system_server mdlog_data_file`,
+    `mtk_hal_pq hal_graphics_composer_server_tmpfs`, and
+    `init property_data_file ioctl`.
+- Verification:
+  - `secilc` compiled `odm/etc/selinux/precompiled_sepolicy` with zero errors.
+  - `stage_and_pack.py --debug-adb --reuse-staged --only "system odm"` exited
+    `0`, passed `fsck.erofs` and read-only loop-mount checks, and confirmed
+    all Round 25 lines inside the packed EROFS images.
+  - Not yet booted on DSU.
+- Still open (requires a local Android NDK / `clang` toolchain, not installed
+  on this PC):
+  - Native `IHealth`/`ISehHealth` HAL proxy for
+    `BatteryPropertiesRegistrar.getProperty(1/3/4)` returning `LONG_MIN` and
+    `charge_full` `500000` -> `5000000` uAh scaling (plus standalone RRO for
+    `Typical: 6000` -> `5000 mAh`).
+  - Native `IRadioSim/slot1` proxy to retry `GET_SIM_STATUS` after
+    `RADIO_STATE_ON` (fixes `mSimState[0]=UNKNOWN`).
+
 ## Rebuilding
 
 ```powershell
