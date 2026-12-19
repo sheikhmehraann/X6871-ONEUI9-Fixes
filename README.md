@@ -90,6 +90,13 @@ Round 8 `SDHMS` still got `null` from `ISehHyPer` because `HandlerSysfs::createH
 - `odm/etc/selinux/odm_sepolicy.cil`: allowed `hal_power_default` `capability sys_nice` for `hyper-default-sec.rc`.
 - `vendor/etc/selinux/vendor_file_contexts`: removed `/data/log(/.*)?` (`mdlog_data_file`) override so `/data/log` keeps `system_ext`'s `dumplog_data_file` label, and mirrored `health-service` and `hyper-service` exec labels.
 
+## Round 10 Fixes (`npu_state_list` `FreqTablePath` & `restorecon_recursive /data/log`)
+
+Round 9 confirmed `vendor.samsung.hardware.hyper-default` and `ISehHyPer/default` started and registered, while `SemDvfsManager.getSupportedFrequency(0x50001002)` calls `getSupportedFrequency(0x50001002, 1)` (`level = 1`) and still returned `null` because `NPUMaxFreq` used `"Values"` without `"FreqTablePath"`. Existing `userdata_gsi` also kept `mdlog_data_file` on `/data/log` from earlier boots, causing `dumpstate` and `init` (`power_off_reset_reason.txt`) denials.
+
+- `vendor/etc/hyper/npu_state_list` & `config_chipset.json`: created `/vendor/etc/hyper/npu_state_list` (`0..5` per line) and pointed `NPUMaxFreq` (`0x50001002`) `"FreqTablePath"` to it (with `"Handler": "sysfs"`, `"BoostPath": "/dev/null"`, `"DefaultValue": "0"`).
+- `system/system/etc/init/hw/init.rc`: added `restorecon_recursive /data/log` under `on post-fs-data` so existing `userdata_gsi` `/data/log` relabels to `dumplog_data_file`.
+
 ## Rebuilding
 
 ```powershell

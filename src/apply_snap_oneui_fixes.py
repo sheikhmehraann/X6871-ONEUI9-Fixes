@@ -393,12 +393,14 @@ def main() -> int:
         write_text_atomic(odm_cil, "\n".join(cil_lines) + "\n")
         print("[odm_sepolicy.cil] allowed system_server -> wifi_log_prop set/read")
 
-    # 13. Create /data/overlays/preferences and /data/log/summary in init.rc
+    # 13. Create /data/overlays/preferences and /data/log/summary in init.rc,
+    # and restorecon_recursive /data/log so existing userdata_gsi relabels to dumplog_data_file.
     init_rc = pr / "system/system/etc/init/hw/init.rc"
     if init_rc.is_file():
         lines = read_text(init_rc).splitlines()
         has_ov = any(l.strip().startswith("mkdir /data/overlays/preferences ") for l in lines)
         has_log = any(l.strip().startswith("mkdir /data/log/summary ") for l in lines)
+        has_rc = any(l.strip() == "restorecon_recursive /data/log" for l in lines)
         out = []
         changed = False
         for line in lines:
@@ -409,9 +411,12 @@ def main() -> int:
             if not has_log and line.strip().startswith("mkdir /data/log "):
                 out.append("    mkdir /data/log/summary 0775 system log")
                 changed = True
+            if not has_rc and line.strip().startswith("mkdir /data/log/panel_screenshot_log "):
+                out.append("    restorecon_recursive /data/log")
+                changed = True
         if changed:
             write_text_atomic(init_rc, "\n".join(out) + "\n")
-            print("[init.rc] added /data/overlays/preferences and /data/log/summary")
+            print("[init.rc] added /data/overlays/preferences, /data/log/summary, restorecon_recursive /data/log")
 
     # 14. Copy SM-S948B vendor/etc/{passwd,group} so Samsung 5000..5999 vendor_* UIDs
     # resolve in getpwuid() and selinux_android_setcontext() (stops scpm/sdhms RescueParty).
@@ -450,18 +455,22 @@ def main() -> int:
             if src_j.is_file():
                 copy_unlink(src_j, dst_j, 0o644)
                 ensure_config_line(vfs, f"vendor/etc/hyper/{jf} 0 0 0644", f"vendor/etc/hyper/{jf}")
+        npu_tbl = hyper_dir_dst / "npu_state_list"
+        write_text_atomic(npu_tbl, "0\n1\n2\n3\n4\n5\n")
+        os.chmod(npu_tbl, 0o644)
+        ensure_config_line(vfs, "vendor/etc/hyper/npu_state_list 0 0 0644", "vendor/etc/hyper/npu_state_list")
         cc_path = hyper_dir_dst / "config_chipset.json"
         if cc_path.is_file():
             cc = json.loads(read_text(cc_path))
             for res in cc.get("Resources", []):
                 if res.get("Name") == "NPUMaxFreq" or res.get("ID") == "0x50001002":
-                    res.pop("FreqTablePath", None)
+                    res.pop("Values", None)
                     res["Handler"] = "sysfs"
+                    res["FreqTablePath"] = "/vendor/etc/hyper/npu_state_list"
                     res["BoostPath"] = "/dev/null"
                     res["DefaultValue"] = "0"
-                    res["Values"] = ["0", "1", "2", "3", "4", "5"]
             write_text_atomic(cc_path, json.dumps(cc, indent=2) + "\n")
-        print("[/vendor/etc/hyper] installed SM-S948B hyper configs with static NPUMaxFreq Values")
+        print("[/vendor/etc/hyper] installed SM-S948B hyper configs with npu_state_list FreqTablePath")
 
     # 17. Remove /data/log(/.*)? from stock vendor_file_contexts so it does not
     # override system_ext_file_contexts (dumplog_data_file) and crash dumpstate
