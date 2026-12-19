@@ -30,6 +30,16 @@ Booting the unmodified `DNA_ONEUI-IMGS` + `DNA_X6871-Stock-IMGS` images panicked
 - `vendor`: installed `SM-S948B`'s `vendor.samsung.hardware.health-service` (`ISehHealth`) and `vendor.samsung.hardware.hyper-service` (`ISehHyPer/default`) with `libcpx.so` (`libc++.so` -> `libcpx.so` `DT_NEEDED`/`DT_SONAME` rewrite), init `.rc`s, `hyper-default-sec.xml`, and `vendor_service_contexts`.
 - `odm/etc/selinux/precompiled_sepolicy`: precompiled with `secilc -M true -m -G -N -c 33` plus matching `.sha256` stamps and `debug_adb_root.cil` (`--debug-adb`).
 
+## Round 2 Fixes (`console-ramoops-0` Bootanimation Hang & No ADB)
+
+First DSU boot reached bootanimation (`191s` uptime), then `zygote` exited 4 times before boot completed (`system_server` crashed right after `Found android.hardware.vibrator.IVibratorManager/default`) and ADB stayed offline (`sys.usb.ffs.ready` bounced `1`/`0`).
+
+- `product/etc/build.prop`: `SM-S948B` had `persist.sys.usb.config=sec_charging` overriding `system/build.prop`. Replaced with `persist.sys.usb.config=adb` plus `ro.adb.secure=0`, `ro.secure=0`, `ro.debuggable=1`.
+- `system/system/lib64/libvibratorservice.so`: patched the remaining 9 `getSehHal()` call sites (`0x1aca0` `supports*` plus the 8 setter sites `0x1ada0`..`0x1b438`, 14/14 total).
+- `system/system/etc/selinux/plat_file_contexts`: added `imsd`, `perfmond`, `perfmon_send`, and `vendor.bip_ap` (`dnsproxyd_socket`) to stop socket bind denials.
+- `odm/etc/selinux/odm_sepolicy.cil`: added `(allow hal_health_default hal_thermal_service (service_manager (find)))`.
+- `src/stage_and_pack.py`: automatically copies each packed image into `/data/gsi/dsu/dsu/<part>_gsi.img.0000` (`0600`).
+
 ## Rebuilding
 
 ```powershell

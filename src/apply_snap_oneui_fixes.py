@@ -116,6 +116,28 @@ def main() -> int:
     write_text_atomic(bp, "\n".join(out_bp) + "\n")
     print("[build.prop] updated heapsize/media/gles" + (" + debug ADB" if args.debug_adb else ""))
 
+    # 1b. product/etc/build.prop overrides system/build.prop at boot (has persist.sys.usb.config=sec_charging)
+    pbp = pr / "product/etc/build.prop"
+    if args.debug_adb and pbp.is_file():
+        pbp_lines = read_text(pbp).splitlines()
+        out_pbp = []
+        seen_padb = set()
+        for line in pbp_lines:
+            matched = False
+            for pk, pv in adb_props:
+                if line.startswith(pk + "="):
+                    out_pbp.append(f"{pk}={pv}")
+                    seen_padb.add(pk)
+                    matched = True
+                    break
+            if not matched:
+                out_pbp.append(line)
+        for pk, pv in adb_props:
+            if pk not in seen_padb:
+                out_pbp.append(f"{pk}={pv}")
+        write_text_atomic(pbp, "\n".join(out_pbp) + "\n")
+        print("[product/build.prop] set persist.sys.usb.config=adb + debug ADB props")
+
     # 2. Replace cgroups.json (remove sfreezer v1, use stock Cgroup v2)
     cg_dst = pr / "system/system/etc/cgroups.json"
     copy_unlink(args.cgroups_json, cg_dst, 0o644)
@@ -133,15 +155,16 @@ def main() -> int:
         write_text_atomic(cm, cm_new)
     print("[compatibility_matrix.device.xml] marked HAL entries optional=true")
 
-    # 4. Label /dev/socket/napproxyd in plat_file_contexts
+    # 4. Label /dev/socket/{napproxyd,imsd,perfmond,perfmon_send,vendor.bip_ap} in plat_file_contexts
     plat_fc = pr / "system/system/etc/selinux/plat_file_contexts"
     if plat_fc.is_file():
-        ensure_config_line(
-            plat_fc,
-            "/dev/socket/napproxyd\tu:object_r:dnsproxyd_socket:s0",
-            "/dev/socket/napproxyd",
-        )
-        print("[plat_file_contexts] labeled /dev/socket/napproxyd")
+        for sock in ("napproxyd", "imsd", "perfmond", "perfmon_send", "vendor.bip_ap"):
+            ensure_config_line(
+                plat_fc,
+                f"/dev/socket/{sock}\tu:object_r:dnsproxyd_socket:s0",
+                f"/dev/socket/{sock}",
+            )
+        print("[plat_file_contexts] labeled napproxyd/imsd/perfmond/perfmon_send/vendor.bip_ap")
 
     # 5. Empty conflicting system_ext/etc/selinux/mapping/202504.cil
     map25 = pr / "system_ext/etc/selinux/mapping/202504.cil"
@@ -173,6 +196,36 @@ def main() -> int:
                 raise ValueError(f"libvibratorservice.so tail mismatch at 0x{b:x}")
             vib_data[b : b + 4] = mov_w20_0
             vib_data[b + 4 : b + 8] = b_plus_44
+            patched += 1
+        # 6th supports* call site at 0x1aca0 (tail at +0x4c -> b +0x48 = 0x14000012)
+        b6 = 0x1ACA0
+        b_plus_48 = bytes.fromhex("12000014")
+        if bytes(vib_data[b6 : b6 + 8]) == mov_w20_0 + b_plus_48:
+            already += 1
+        else:
+            if bytes(vib_data[b6 + 0x4C : b6 + 0x50]) != bytes.fromhex("7f0a00b9"):
+                raise ValueError("libvibratorservice.so tail mismatch at 0x1aca0")
+            vib_data[b6 : b6 + 4] = mov_w20_0
+            vib_data[b6 + 4 : b6 + 8] = b_plus_48
+            patched += 1
+        # Void/Status setter call sites (skip getSehHal deref -> jump straight to str wzr, [x19, #8])
+        setter_sites = [
+            (0x1ADA0, 0x2C, bytes.fromhex("0b000014")),
+            (0x1AE68, 0x2C, bytes.fromhex("0b000014")),
+            (0x1AF38, 0x30, bytes.fromhex("0c000014")),
+            (0x1B014, 0x34, bytes.fromhex("0d000014")),
+            (0x1B0F4, 0x34, bytes.fromhex("0d000014")),
+            (0x1B2A8, 0x2C, bytes.fromhex("0b000014")),
+            (0x1B370, 0x2C, bytes.fromhex("0b000014")),
+            (0x1B438, 0x2C, bytes.fromhex("0b000014")),
+        ]
+        for sb, tail_off, br in setter_sites:
+            if bytes(vib_data[sb : sb + 4]) == br:
+                already += 1
+                continue
+            if bytes(vib_data[sb + tail_off : sb + tail_off + 4]) != bytes.fromhex("7f0a00b9"):
+                raise ValueError(f"libvibratorservice.so setter tail mismatch at 0x{sb:x}")
+            vib_data[sb : sb + 4] = br
             patched += 1
         if patched:
             tmp = vib_so.with_name(vib_so.name + ".tmp_ephs")
@@ -267,6 +320,15 @@ def main() -> int:
             "vendor.samsung.hardware.hyper.ISehHyPer/default",
         )
     print("[health + hyper HAL] installed SM-S948B health & hyper HALs + libcpx.so")
+
+    # 9. Allow hal_health_default to find hal_thermal_service in odm_sepolicy.cil
+    odm_cil = sr / "odm/etc/selinux/odm_sepolicy.cil"
+    if odm_cil.is_file():
+        cil_text = read_text(odm_cil)
+        rule = "(allow hal_health_default hal_thermal_service (service_manager (find)))"
+        if rule not in cil_text:
+            write_text_atomic(odm_cil, cil_text.rstrip() + "\n" + rule + "\n")
+            print("[odm_sepolicy.cil] added hal_health_default -> hal_thermal_service find")
 
     print("APPLY_SNAP_DONE")
     return 0
