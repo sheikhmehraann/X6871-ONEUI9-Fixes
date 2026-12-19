@@ -174,6 +174,27 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   `946610176` bytes). Note: fingerprint will stay disabled until a proper
   `ISehFingerprint` shim or HAL wrapper is built after boot succeeds.
 
+### 10. Allow `system_server` to set `wifi_log_prop` (Round 10)
+
+- Round 9 fixed `FingerprintHandler` completely and reached
+  `StartBootPhaseSystemServicesReady` (boot phase 500).
+- `system_server` then crashed with
+  `java.lang.RuntimeException: failed to set system property "vendor.wifi.dualconcurrent.interface" to "wlan0"`
+  inside `SemWifiApChipInfo.checkWifiSharingAndPowerSave()`.
+- `cr10.bin` showed the exact SELinux denial:
+  `source_context=u:r:system_server:s0, target_context=u:object_r:wifi_log_prop:s0`.
+- Added `(allow system_server wifi_log_prop (property_service (set)))` to
+  staged `odm/etc/selinux/odm_sepolicy.cil` (breaking the hardlink first),
+  recompiled `odm/etc/selinux/precompiled_sepolicy` with
+  `/system/bin/secilc -M true -m -G -N -c 33` (keeping `debug_adb_root.cil`
+  included), and refreshed the `.sha256` stamps.
+- Repacked only `odm.img` to
+  `/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/odm.img`
+  (`768088a81f3d519889e2b4a786b1414487128289c8f247d27e92ea39cca28c05`,
+  `946610176` bytes). Verified `odm_sepolicy.cil` (`216` B),
+  `precompiled_sepolicy` (`1945920` B), and Round 9 fingerprint disablement on
+  the loop-mounted image.
+
 ## Rebuilding
 
 ```powershell

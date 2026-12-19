@@ -1,9 +1,9 @@
 # Packed EROFS images on device
-# Round 9 (only odm.img repacked -> /storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/odm.img)
+# Round 10 (only odm.img repacked -> /storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/odm.img)
 # system.img is Round 8, vendor.img is Round 6 (/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/).
 # system_ext and product are unchanged from Round 1 (/data/DNA/DNA_ONEUI-Out/).
 834e8d6cbd5f496e3f4ac408446eca9655ba0d2efd23ff8b7d1305a743388c5c  system.img  # 3461050368 bytes (Round 8)
 abbb1c4510e05e74813b61b47b621042dec079dddc58c253bece180f79e45ef3  system_ext.img  # 285073408 bytes (Round 1, unchanged)
 37e61519f07407f250b988018f8f98eaabc427798fa8f82cf4d308dd96624d99  product.img  # 1573928960 bytes (Round 1, unchanged)
 c9910ed319fda48387bfcec18baa0b2ae492c971a4cac81e575fb6726f4ae154  vendor.img  # 975286272 bytes (Round 6)
-abf09f967c8afce0ec40683ce7baed27022eed3ec5dace506783edcf8390df23  odm.img  # 946610176 bytes (Round 9)
+768088a81f3d519889e2b4a786b1414487128289c8f247d27e92ea39cca28c05  odm.img  # 946610176 bytes (Round 10)
