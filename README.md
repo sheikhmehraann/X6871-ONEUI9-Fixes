@@ -122,6 +122,19 @@ Fixes applied in `vendor.img` and `odm.img`:
 - `vendor/etc/hyper/{config_vendor.json,config_chipset.json}`: switched remaining `"Handler": "qc"` resources to `"Handler": "sysfs"` with `"BoostPath": "/dev/null"`.
 - `odm/etc/selinux/odm_sepolicy.cil`: allowed `vold_202504` `self:netlink_socket` permissions and allowed `platform_app_202504`, `system_app_202504`, and `vold_202504` to set `system_prop`.
 
+## Round 14 Fixes (`health_launcher`, `SSRM Warning` `578` MHz, and `480` DPI)
+
+Round 13 cleared the `vold` 410 MB logcat spin and `SystemUI` `sys.tile.lazy_booted` crash, and showed three remaining issues on the live DSU session:
+- `setenv LD_PRELOAD` in `android.hardware.health-service.example.rc` was stripped by `bionic` (`AT_SECURE=1` due to `capabilities` in the `.rc` service block), so `libseh_health_shim.so` was not loaded until tested live via `health_launcher` (which immediately fixed `Charge counter: 2950000`, `Max charging current: 500000`, `Max charging voltage: 5000000`, `fc=5000000`, `o=4`, `ct=2`).
+- `SSRM Warning` was triggered by `SDHMS:k : limiter(GPUFreqMax) has invalid value - 578` because `SM-S948B` `siop_model` expects `578` MHz in the `GPUMaxFreq` table.
+- Screen density defaulted to `Physical density: 213` / `Override density: 142` (`wm density 480` fixed it live).
+- `InfinityWallpaper` (`com.samsung.android.wallpaper.live`) rendered black because `SprWallpaper|VideoPlayer` hit `fillData: input buffer index is empty` / `seekTo failed` on MT6895 (selecting a static wallpaper in Settings uses `ImageWallpaper`).
+
+Fixes applied in `system.img` and `vendor.img`:
+- `vendor/bin/hw/health_launcher` (`src/build_preload_launcher.py`) & `vendor/etc/init/android.hardware.health-service.example.rc`: switched `vendor.health-default` to `/vendor/bin/hw/health_launcher` so `LD_PRELOAD=/vendor/lib64/libseh_health_shim.so` is preserved across `execve`.
+- `vendor/etc/hyper/gpu_freq_table`: added `578` MHz (plus `1050` and `160` MHz) alongside MT6895 Mali-G610 OPPs (`1050, 950, 880, 800, 610, 578, 430, 350, 160`).
+- `system/system/build.prop` & `system/system/etc/init/hw/init.rc`: set `ro.sf.lcd_density=480` and added `exec_background - system system -- /system/bin/wm density 480` under `on property:sys.boot_completed=1`.
+
 ## Rebuilding
 
 ```powershell

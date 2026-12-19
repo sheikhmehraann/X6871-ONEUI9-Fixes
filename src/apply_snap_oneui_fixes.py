@@ -75,6 +75,7 @@ def main() -> int:
         "media.settings.xml=": "media.settings.xml=/odm/etc/media_profiles_V1_0.xml",
         "dalvik.vm.heapsize=": "dalvik.vm.heapsize=512m",
         "persist.sys.force_sw_gles=": "persist.sys.force_sw_gles=0",
+        "ro.sf.lcd_density=": "ro.sf.lcd_density=480",
     }
     adb_props = [
         ("ro.adb.secure", "0"),
@@ -297,21 +298,32 @@ def main() -> int:
     for t in libcpx_targets:
         patch_libcpx_needed(t)
 
-    # Switch health RC to Samsung health-service + LD_PRELOAD libseh_health_shim.so
+    # Switch health RC to health_launcher (sets LD_PRELOAD=libseh_health_shim.so
+    # without AT_SECURE stripping it) -> execs vendor.samsung.hardware.health-service.
     hrc = sr / "vendor/etc/init/android.hardware.health-service.example.rc"
+    has_launcher = (sr / "vendor/bin/hw/health_launcher").is_file()
+    target_health_bin = "/vendor/bin/hw/health_launcher" if has_launcher else "/vendor/bin/hw/vendor.samsung.hardware.health-service"
     if hrc.is_file():
-        hrc_text = read_text(hrc).replace(
-            "/vendor/bin/hw/android.hardware.health-service.example",
-            "/vendor/bin/hw/vendor.samsung.hardware.health-service",
-        )
-        if "LD_PRELOAD /vendor/lib64/libseh_health_shim.so" not in hrc_text:
-            lines_hrc = []
-            for line in hrc_text.splitlines():
+        lines_hrc = []
+        for line in read_text(hrc).splitlines():
+            if "setenv LD_PRELOAD /vendor/lib64/libseh_health_shim.so" in line:
+                continue
+            if line.strip().startswith("service vendor.health-"):
+                lines_hrc.append(f"service vendor.health-default {target_health_bin}")
+            else:
                 lines_hrc.append(line)
-                if "/vendor/bin/hw/vendor.samsung.hardware.health-service" in line:
-                    lines_hrc.append("    setenv LD_PRELOAD /vendor/lib64/libseh_health_shim.so")
-            hrc_text = "\n".join(lines_hrc) + "\n"
-        write_text_atomic(hrc, hrc_text)
+        write_text_atomic(hrc, "\n".join(lines_hrc) + "\n")
+    if has_launcher:
+        ensure_config_line(
+            vfc,
+            r"/(vendor|system/vendor)/bin/hw/health_launcher u:object_r:hal_health_default_exec:s0",
+            r"/(vendor|system/vendor)/bin/hw/health_launcher",
+        )
+        ensure_config_line(
+            vfs,
+            "vendor/bin/hw/health_launcher 0 2000 0755",
+            "vendor/bin/hw/health_launcher",
+        )
     if (sr / "vendor/lib64/libseh_health_shim.so").is_file():
         ensure_config_line(
             vfc,
@@ -434,6 +446,7 @@ def main() -> int:
         has_ov = any(l.strip().startswith("mkdir /data/overlays/preferences ") for l in lines)
         has_log = any(l.strip().startswith("mkdir /data/log/summary ") for l in lines)
         has_rc = any(l.strip() == "restorecon_recursive /data/log" for l in lines)
+        has_dpi = any("/system/bin/wm density 480" in l for l in lines)
         out = []
         changed = False
         for line in lines:
@@ -447,9 +460,12 @@ def main() -> int:
             if not has_rc and line.strip().startswith("mkdir /data/log/panel_screenshot_log "):
                 out.append("    restorecon_recursive /data/log")
                 changed = True
+            if not has_dpi and line.strip() == "on property:sys.boot_completed=1":
+                out.append("    exec_background - system system -- /system/bin/wm density 480")
+                changed = True
         if changed:
             write_text_atomic(init_rc, "\n".join(out) + "\n")
-            print("[init.rc] added /data/overlays/preferences, /data/log/summary, restorecon_recursive /data/log")
+            print("[init.rc] added /data/overlays/preferences, /data/log/summary, restorecon_recursive /data/log, wm density 480")
 
     # 14. Copy SM-S948B vendor/etc/{passwd,group} so Samsung 5000..5999 vendor_* UIDs
     # resolve in getpwuid() and selinux_android_setcontext() (stops scpm/sdhms RescueParty).
@@ -490,7 +506,7 @@ def main() -> int:
                 ensure_config_line(vfs, f"vendor/etc/hyper/{jf} 0 0 0644", f"vendor/etc/hyper/{jf}")
         hyper_tables = {
             "npu_state_list": "0\n1\n2\n3\n4\n5\n",
-            "gpu_freq_table": "950\n880\n800\n610\n430\n350\n",
+            "gpu_freq_table": "1050\n950\n880\n800\n610\n578\n430\n350\n160\n",
             "ddr_freq_table": "6400\n5500\n4266\n3200\n2667\n2133\n1866\n800\n",
         }
         for tname, tcontent in hyper_tables.items():
@@ -564,6 +580,11 @@ def main() -> int:
             runtime_vfc,
             r"/(vendor|system/vendor)/lib64/libseh_health_shim\.so u:object_r:vendor_file:s0",
             r"/(vendor|system/vendor)/lib64/libseh_health_shim\.so",
+        )
+        ensure_config_line(
+            runtime_vfc,
+            r"/(vendor|system/vendor)/bin/hw/health_launcher u:object_r:hal_health_default_exec:s0",
+            r"/(vendor|system/vendor)/bin/hw/health_launcher",
         )
         print("[vendor_file_contexts] removed /data/log override and added health/hyper/shim labels")
 
