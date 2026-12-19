@@ -798,6 +798,79 @@ Applied on Stock ROM (`X6871-16.3.0.155SP22(IN009PF001AZ)`) and persisted in
   - Native `IRadioSim/slot1` proxy to retry `GET_SIM_STATUS` after
     `RADIO_STATE_ON` (fixes `mSimState[0]=UNKNOWN`).
 
+### 26. Deep read-only log audit after flashing Round 25 and missing HAL inventory (Round 26)
+
+No device files, APKs, or images were modified in this round. Full logs were
+dumped from the live Round 25 OneUI 9.0 boot (`Enforcing`,
+`CP2A.260605.016.M076BXXS5CZK4`, `sys.boot_completed=1`, `uptime 1 min`,
+`gsm.network.type=NR_SA,Unknown`, `logcat_all`: 91,383 lines, `logcat_crash`:
+104 lines, `logcat_radio`: 5,209 lines, `dmesg`: 23,534 lines).
+
+#### Verified wins from Round 25
+
+- `perfmond` restart loop dropped from 30x to 0x (`init.svc.perfmond=running`,
+  `/dev/socket/perfmond` and `/dev/socket/perfmon_send` created cleanly).
+- `Could not create socket 'perfmond'`, `'perfmon_send'`, and
+  `'vendor.bip_ap'` all dropped to 0 hits.
+- `init -> socket_device (sock_file) {create}` denials dropped from 38x to 1x.
+- `connsyslogger -> sysfs_boot_info` denials dropped from 9x to 0x.
+- `hal_health_default` denials dropped from 5x to 0x.
+- `mtk_hal_pq` denials dropped from 1x to 0x.
+- Total `dmesg` SELinux denials dropped from 255 to 100 (unique: 53 to 42).
+- `imsd` and `perfmond` are both `running`; `vendor.nfc_hal_service` and
+  `vendor.tran_nfc_hal_launcher` are both stopped with 0 NFC crashes.
+
+#### Remaining crashes and denials for next stock repack
+
+- Native crash (1x): `/system/bin/dumpstate` `SIGABRT` in `removeOldFiles`
+  (`posix_stat: Permission denied` on `/data/log/...`).
+- Java crash (1x): `com.samsung.android.themecenter` `IllegalStateException:
+  openDatabase must be called before calling this method`.
+- Init exits: `connsyslogger` exited status 1 (13x, now only blocked on
+  `consyslog_data_file (file/fifo_file) {create}`), `scs` exited status 255
+  (3x).
+- Top remaining `dmesg` denials:
+  - `system_server -> system_data_file (file) {ioctl}` (19x)
+  - `init -> property_data_file (file) {ioctl}` (7x)
+  - `connsyslogger -> consyslog_data_file (file) {create}` (6x) and
+    `(fifo_file) {create}` (2x)
+  - `system_app -> mdlog_data_file (file) {create}` (5x)
+  - `system_server -> apex_tethering_data_file (file) {ioctl}` (4x)
+  - `system_server -> mdlog_data_file (dir) {create}` (3x) and
+    `(file) {create}` (2x)
+  - `system_server -> perfmond (unix_stream_socket) {connectto}` (2x)
+  - `tran_tp_binder -> vndbinder_device (chr_file) {read}` (1x)
+
+#### Missing Samsung HAL inventory probed by OneUI 9.0
+
+Can be built as freestanding Bionic `aarch64` PIE services with the bundled
+Zig `0.14.0` toolchain (`scratch/zig_tool/zig-windows-x86_64-0.14.0/zig.exe`)
+following the same stub-link pattern as `X6871-COS-17-Fixes/src/build_charger_hal.py`:
+
+- `vendor.samsung.hardware.hyper.ISehHyPer/default` (138x `HYPER_NATIVE_INTF`,
+  2x `ServiceManager`)
+- `vendor.samsung.hardware.sysinput.ISehSysInputDev` (85x `SysinputHALEmpty`)
+- `vendor.samsung.hardware.radio.data.ISehRadioData/slot1` (22x `SEH_DATA for
+  slot1 is disabled`)
+- `vendor.samsung.hardware.security.vaultkeeper.ISehVaultKeeper/default` (23x)
+- `vendor.samsung.hardware.tlc.kg.ISehKg/default` (17x)
+- `vendor.samsung.hardware.security.engmode.ISehEngmode/default` (6x)
+- `vendor.samsung.hardware.security.rtts.ISehRealTimeToken/default` (4x)
+- `vendor.samsung.hardware.thermal.ISehThermal/default` (4x
+  `sehhealth-service: sehtBinder.get() is null`)
+- `vendor.samsung.hardware.gnss.ISehGnss/default` (1x)
+- Samsung RILD socket (`RILClient`: 50x `Connection refused`).
+
+#### Battery and SIM status (unchanged, HAL-level)
+
+- Battery: `BatteryPropertiesRegistrar.getProperty` returned `LONG_MIN` on
+  11/11 calls (`id=4`: 9x, `id=1`: 1x, `id=3`: 1x); `showIncompatible` fired
+  2x on PC USB; `sehtBinder.get() is null` (4x); `param offset: -1` (2x).
+- SIM: `gsm.network.type=NR_SA,Unknown` (Jio True5G registered automatically),
+  but `RfxRoot` rejected `RFX_MSG_REQUEST_GET_SIM_STATUS(50503)`, causing 5x
+  `getIccCardStatusResponse: Invalid response` and 2x `Error getting ICC
+  status`, leaving `mSimState[0]=UNKNOWN` and `defaultSubId=-1`.
+
 ## Rebuilding
 
 ```powershell
