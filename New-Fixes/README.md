@@ -46,10 +46,23 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   `adb root` can transition `adbd` to permissive `su` for live debugging while
   the rest of the system stays Enforcing.
 
+### 5. `netd.rc` Knox NPA socket (Round 2)
+
+- `system/system/etc/init/netd.rc`: commented out
+  `socket napproxyd stream 0660 root inet`. On Round 1 DSU boot, `init` was
+  denied `{ create }` on `socket_device:s0` for `napproxyd`, causing `netd` to
+  exit with status `1` and kill `zygote` via `onrestart`.
+
 ## Rebuilding
 
 ```powershell
 python New-Fixes\src\stage_and_pack.py --debug-adb
+```
+
+To repack only `system.img` on top of existing staged trees:
+
+```powershell
+python New-Fixes\src\stage_and_pack.py --debug-adb --reuse-staged --only system
 ```
 
 Omit `--debug-adb` for a non-debug build.

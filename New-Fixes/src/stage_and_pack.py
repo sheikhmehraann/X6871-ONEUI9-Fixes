@@ -41,6 +41,7 @@ DEBUG_ADB_FLAG=""
 [ "${DEBUG_ADB:-0}" = "1" ] && DEBUG_ADB_FLAG="--debug-adb"
 export ONLY_PARTS="${ONLY_PARTS:-system system_ext product vendor odm}"
 PARTS="$ONLY_PARTS"
+REUSE_STAGED="${REUSE_STAGED:-0}"
 
 has_part() {
   for x in $PARTS; do
@@ -49,17 +50,22 @@ has_part() {
   return 1
 }
 
-echo "=== [1/5] Staging clean DNA trees via hardlinks ==="
-rm -rf "$PORT_STAGE" "$STOCK_STAGE" "$OUT_DIR"
-mkdir -p "$PORT_STAGE" "$STOCK_STAGE" "$OUT_DIR"
-cp -al "$PORT_BASE/system" "$PORT_STAGE/system"
-cp -al "$PORT_BASE/system_ext" "$PORT_STAGE/system_ext"
-cp -al "$PORT_BASE/product" "$PORT_STAGE/product"
-cp -a "$PORT_BASE/config" "$PORT_STAGE/config"
+if [ "$REUSE_STAGED" = "1" ] && [ -d "$PORT_STAGE/system" ] && [ -d "$STOCK_STAGE/odm" ]; then
+  echo "=== [1/5] Reusing existing staged DNA trees ==="
+  mkdir -p "$OUT_DIR"
+else
+  echo "=== [1/5] Staging clean DNA trees via hardlinks ==="
+  rm -rf "$PORT_STAGE" "$STOCK_STAGE" "$OUT_DIR"
+  mkdir -p "$PORT_STAGE" "$STOCK_STAGE" "$OUT_DIR"
+  cp -al "$PORT_BASE/system" "$PORT_STAGE/system"
+  cp -al "$PORT_BASE/system_ext" "$PORT_STAGE/system_ext"
+  cp -al "$PORT_BASE/product" "$PORT_STAGE/product"
+  cp -a "$PORT_BASE/config" "$PORT_STAGE/config"
 
-cp -al "$STOCK_BASE/vendor" "$STOCK_STAGE/vendor"
-cp -al "$STOCK_BASE/odm" "$STOCK_STAGE/odm"
-cp -a "$STOCK_BASE/config" "$STOCK_STAGE/config"
+  cp -al "$STOCK_BASE/vendor" "$STOCK_STAGE/vendor"
+  cp -al "$STOCK_BASE/odm" "$STOCK_STAGE/odm"
+  cp -a "$STOCK_BASE/config" "$STOCK_STAGE/config"
+fi
 
 echo "=== [2/5] Applying OneUI New-Fixes ==="
 $PY "$WORK/apply_oneui_fixes.py" \
@@ -163,6 +169,7 @@ if has_part system; then
   OPT_CNT=$(grep -c 'optional="true"' "$MNT/system/etc/vintf/compatibility_matrix.device.xml")
   TOT_CNT=$(grep -c '<hal format=' "$MNT/system/etc/vintf/compatibility_matrix.device.xml")
   echo "OK vintf compat optional=$OPT_CNT/$TOT_CNT"
+  grep -n "napproxyd" "$MNT/system/etc/init/netd.rc"
   umount "$MNT"
 fi
 
@@ -217,6 +224,7 @@ def main() -> int:
     ap.add_argument("--serial", default=DEFAULT_SERIAL)
     ap.add_argument("--debug-adb", action="store_true")
     ap.add_argument("--only", default="")
+    ap.add_argument("--reuse-staged", action="store_true")
     args = ap.parse_args()
 
     adb = ["adb", "-s", args.serial]
@@ -249,6 +257,8 @@ def main() -> int:
     if args.only:
         only_list = [p.strip() for p in args.only.split(",") if p.strip()]
         env_parts.append(f'ONLY_PARTS="{" ".join(only_list)}"')
+    if args.reuse_staged:
+        env_parts.append("REUSE_STAGED=1")
     env_prefix = (" ".join(env_parts) + " ") if env_parts else ""
     print(f"=== Running on-device OneUI stage, SELinux compile, EROFS pack & verify ({env_prefix.strip() or 'default'}) ===")
     res = subprocess.run(

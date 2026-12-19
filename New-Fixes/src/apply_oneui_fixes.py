@@ -155,6 +155,24 @@ def main() -> int:
         write_text_atomic(bad_map, "")
         print(f"[selinux mapping] emptied conflicting {bad_map}")
 
+    # Samsung Knox NPA adds `socket napproxyd stream 0660 root inet` to netd.rc
+    # without a matching SELinux label, causing init to deny socket creation and
+    # netd to exit 1 (which kills zygote via onrestart).
+    netd_rc = pr / "system/system/etc/init/netd.rc"
+    if netd_rc.is_file():
+        lines = read_text(netd_rc).splitlines()
+        out = []
+        hits = 0
+        for line in lines:
+            if line.strip() == "socket napproxyd stream 0660 root inet":
+                out.append("    # disabled for X6871: socket napproxyd stream 0660 root inet")
+                hits += 1
+            else:
+                out.append(line)
+        if hits:
+            write_text_atomic(netd_rc, "\n".join(out) + "\n")
+        print(f"[netd.rc] commented napproxyd={hits}")
+
     print("APPLY_DONE")
     return 0
 
