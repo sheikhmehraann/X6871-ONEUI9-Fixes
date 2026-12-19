@@ -103,6 +103,12 @@ In `SemDvfsManager.<init>`, apps with `isSystemUid == true` (such as `com.sec.an
 
 - `odm/etc/selinux/odm_sepolicy.cil`: allowed `system_app_202504` to `find` `hal_power_service` and binder-call `hal_power_default` (and `hal_power_default` `fifo_file write` / `process setsched`), and allowed `init_202504` and `dumpstate_202504` read/write/append/create on `dumplog_data_file`.
 
+## Round 12 Fixes (MT6895 CPU/GPU/DDR `FreqTablePath` in `hyper` Configs)
+
+Round 11 passed `NPUStateMax` (`j5.q4.w`) and cleared all `dumpstate` and `init` `/data/log` denials, then `SDHMS` hit `j5.d4.Y` (`SiopExpression.e0`) because `CPUMaxFreq` (`0x12001002`) returned `null` (Qualcomm `/sys/devices/system/cpu/cpufreq_limit/cpufreq_table`, `/sys/kernel/gpu/gpu_freq_table`, and `/sys/devices/system/cpu/bus_dcvs/DDR/available_frequencies` do not exist on MT6895).
+
+- `vendor/etc/hyper/{config_vendor.json,config_chipset.json,gpu_freq_table,ddr_freq_table}`: mapped `CPULittle*` (`policy0`), `CPUBig*`/`CPUMaxFreq`/`CPUMinFreq`/`OverLimit` (`policy4`), `CPUPrime*` (`policy7`), `GPUMaxFreq`/`GPUMinFreq` (Mali-G610 OPP table `950..350` MHz), and `DDRMaxFreq`/`DDRMinFreq`/`DDRMinFreqLow` (`mtk-dvfsrc-devfreq` `6400..800` MHz) to `Handler: "sysfs"`, `BoostPath: "/dev/null"`, and valid `FreqTablePath` tables.
+
 ## Rebuilding
 
 ```powershell

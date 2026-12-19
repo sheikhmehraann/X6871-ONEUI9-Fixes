@@ -466,22 +466,52 @@ def main() -> int:
             if src_j.is_file():
                 copy_unlink(src_j, dst_j, 0o644)
                 ensure_config_line(vfs, f"vendor/etc/hyper/{jf} 0 0 0644", f"vendor/etc/hyper/{jf}")
-        npu_tbl = hyper_dir_dst / "npu_state_list"
-        write_text_atomic(npu_tbl, "0\n1\n2\n3\n4\n5\n")
-        os.chmod(npu_tbl, 0o644)
-        ensure_config_line(vfs, "vendor/etc/hyper/npu_state_list 0 0 0644", "vendor/etc/hyper/npu_state_list")
-        cc_path = hyper_dir_dst / "config_chipset.json"
-        if cc_path.is_file():
-            cc = json.loads(read_text(cc_path))
-            for res in cc.get("Resources", []):
-                if res.get("Name") == "NPUMaxFreq" or res.get("ID") == "0x50001002":
+        hyper_tables = {
+            "npu_state_list": "0\n1\n2\n3\n4\n5\n",
+            "gpu_freq_table": "950\n880\n800\n610\n430\n350\n",
+            "ddr_freq_table": "6400\n5500\n4266\n3200\n2667\n2133\n1866\n800\n",
+        }
+        for tname, tcontent in hyper_tables.items():
+            tp = hyper_dir_dst / tname
+            write_text_atomic(tp, tcontent)
+            os.chmod(tp, 0o644)
+            ensure_config_line(vfs, f"vendor/etc/hyper/{tname} 0 0 0644", f"vendor/etc/hyper/{tname}")
+
+        hyper_res_map = {
+            "CPULittleMinFreq": ("/sys/devices/system/cpu/cpufreq/policy0/scaling_available_frequencies", "450000"),
+            "CPULittleMaxFreq": ("/sys/devices/system/cpu/cpufreq/policy0/scaling_available_frequencies", "2000000"),
+            "CPUBigMinFreq": ("/sys/devices/system/cpu/cpufreq/policy4/scaling_available_frequencies", "200000"),
+            "CPUBigMaxFreq": ("/sys/devices/system/cpu/cpufreq/policy4/scaling_available_frequencies", "3000000"),
+            "CPUPrimeMinFreq": ("/sys/devices/system/cpu/cpufreq/policy7/scaling_available_frequencies", "500000"),
+            "CPUPrimeMaxFreq": ("/sys/devices/system/cpu/cpufreq/policy7/scaling_available_frequencies", "3100000"),
+            "CPUMinFreq": ("/sys/devices/system/cpu/cpufreq/policy4/scaling_available_frequencies", "200000"),
+            "CPUMaxFreq": ("/sys/devices/system/cpu/cpufreq/policy4/scaling_available_frequencies", "3000000"),
+            "OverLimit": ("/sys/devices/system/cpu/cpufreq/policy4/scaling_available_frequencies", "3000000"),
+            "GPUMinFreq": ("/vendor/etc/hyper/gpu_freq_table", "350"),
+            "GPUMaxFreq": ("/vendor/etc/hyper/gpu_freq_table", "950"),
+            "DDRMinFreq": ("/vendor/etc/hyper/ddr_freq_table", "800"),
+            "DDRMinFreqLow": ("/vendor/etc/hyper/ddr_freq_table", "800"),
+            "DDRMaxFreq": ("/vendor/etc/hyper/ddr_freq_table", "6400"),
+            "NPUMaxFreq": ("/vendor/etc/hyper/npu_state_list", "0"),
+        }
+        for jname in ("config_vendor.json", "config_chipset.json"):
+            jp = hyper_dir_dst / jname
+            if not jp.is_file():
+                continue
+            jd = json.loads(read_text(jp))
+            for res in jd.get("Resources", []):
+                rname = res.get("Name")
+                if rname in hyper_res_map:
+                    ftp, dv = hyper_res_map[rname]
                     res.pop("Values", None)
-                    res["Handler"] = "sysfs"
-                    res["FreqTablePath"] = "/vendor/etc/hyper/npu_state_list"
-                    res["BoostPath"] = "/dev/null"
-                    res["DefaultValue"] = "0"
-            write_text_atomic(cc_path, json.dumps(cc, indent=2) + "\n")
-        print("[/vendor/etc/hyper] installed SM-S948B hyper configs with npu_state_list FreqTablePath")
+                    res.pop("Formula", None)
+                    if "ID" in res or "Handler" in res:
+                        res["Handler"] = "sysfs"
+                        res["BoostPath"] = "/dev/null"
+                        res["DefaultValue"] = dv
+                    res["FreqTablePath"] = ftp
+            write_text_atomic(jp, json.dumps(jd, indent=2) + "\n")
+        print("[/vendor/etc/hyper] installed SM-S948B hyper configs with MT6895 CPU/GPU/DDR/NPU tables")
 
     # 17. Remove /data/log(/.*)? from stock vendor_file_contexts so it does not
     # override system_ext_file_contexts (dumplog_data_file) and crash dumpstate
