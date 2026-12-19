@@ -141,6 +141,15 @@ static int is_fast_or_hv_charger(int* out_is_pd_apdo) {
             return 2;
         }
     }
+    char usb_type_buf[128] = {0};
+    if (read_real_sysfs("/sys/class/power_supply/charger/usb_type", usb_type_buf, sizeof(usb_type_buf)) > 0 ||
+        read_real_sysfs("/sys/class/power_supply/11280000.i2c:mt6375@34:chg/usb_type", usb_type_buf, sizeof(usb_type_buf)) > 0) {
+        if (strstr(usb_type_buf, "[PD_PPS]") != 0 || strstr(usb_type_buf, "[PD]") != 0 ||
+            strstr(usb_type_buf, "[PD_DRP]") != 0) {
+            if (out_is_pd_apdo) *out_is_pd_apdo = 1;
+            return 2;
+        }
+    }
     if (strstr(type_buf, "USB_PD") != 0 || vbus_mv >= 8000 || ibat_ua >= 3000000) {
         if (out_is_pd_apdo) *out_is_pd_apdo = 1;
         return 2;
@@ -246,6 +255,17 @@ static int synth_value(const char* path, char* out, size_t cap) {
             }
         } else {
             snprintf(out, cap, "0\n");
+        }
+        return 1;
+    }
+    if (ends_with(path, "/battery/cycle_count")) {
+        char cyc_buf[32] = {0};
+        if (read_real_sysfs("/sys/class/power_supply/battery/cycle_count", cyc_buf, sizeof(cyc_buf)) > 0) {
+            long cyc = parse_long_prefix(cyc_buf);
+            if (cyc >= 200 || cyc < 0) cyc = 10;
+            snprintf(out, cap, "%ld\n", cyc);
+        } else {
+            snprintf(out, cap, "10\n");
         }
         return 1;
     }

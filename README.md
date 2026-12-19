@@ -144,6 +144,21 @@ Round 14 hung on the boot animation because `vendor.health-default` (`/vendor/bi
 Fixes applied in `odm.img`:
 - `odm/etc/selinux/odm_sepolicy.cil`: added `(allow hal_health_default hal_health_default_exec (file (execute execute_no_trans)))`.
 
+## Round 16 Fixes (45W SFC SELinux, Cycle Count Deterioration Popup, 5000 mAh Overlay, Audio/Dolby)
+
+Round 15 booted cleanly on DSU with `IHealth/default` running and zero `SSRM Warning` / `limiter(` errors in `logcat`, and revealed the remaining issues:
+- `hal_health_default` was denied `read` on `sysfs_tc_charger_file` (`/sys/devices/platform/charger/ADC_Charger_Voltage` and `pd_type`), blocking `libseh_health_shim.so` from detecting PD/PPS chargers for 45W Super Fast Charging (`online=19`, `current_max=4500000`, `voltage_max=10000000`), while `super_fast_charging` defaulted to `0`.
+- `healthd` reported real `cycle_count=1053`, causing `BatteryService.sendDeteriorationIntentLocked` to trigger `ACTION_POPUP_BATTERY_DETERIORATION` ("old battery/rom" warning).
+- Stock `FrameworkResOverlay` set `battery.capacity=1000` in `power_profile.xml`.
+- `audioserver` was denied reading `vendor.dolby.dap.param.tee` / `vendor.dolby.mi.metadata.log` (`vendor_default_prop`), `floating_feature.xml` had `AUDIO_NUMBER_OF_SPEAKER=1`, and `audio_policy_configuration.xml` listed `44100` before `48000`.
+
+Fixes applied in `system.img`, `product.img`, `vendor.img`, and `odm.img`:
+- `src/build_health_shim.py`: clamped `battery/cycle_count` `>= 200` to `10` (verified live on DSU: `cycle_count:10`) and added `usb_type` `[PD_PPS]` / `[PD]` / `[PD_DRP]` detection.
+- `odm/etc/selinux/odm_sepolicy.cil` & `vendor/etc/selinux/vendor_property_contexts`: allowed `hal_health_default` to read `sysfs_tc_charger_file` (`file` and `dir`), labeled `vendor.dolby.*` as `vendor_mtk_audiohal_prop`, and allowed `audioserver_202504` to read `vendor_mtk_audiohal_prop`.
+- `src/build_power_overlay.py` & `src/power_profile.xml`: built static RRO `product/overlay/X6871OneUI9PowerOverlay.apk` (`priority=999`) setting `battery.capacity=5000`.
+- `system/system/etc/init/hw/init.rc` & `system/system/etc/floating_feature.xml`: enabled `settings put system super_fast_charging 1` on `sys.boot_completed=1` and set `SEC_FLOATING_FEATURE_AUDIO_NUMBER_OF_SPEAKER=2`.
+- `vendor/etc/audio_policy_configuration.xml`: ordered `samplingRates="48000 44100"`.
+
 ## Rebuilding
 
 ```powershell

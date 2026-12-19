@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<device name="Android">
+    <item name="battery.capacity">5000</item>
+    <item name="battery.typical.capacity">5000</item>
+    <item name="battery.rated.capacity">4900</item>
+</device>

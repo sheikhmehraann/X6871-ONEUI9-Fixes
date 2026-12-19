@@ -363,7 +363,10 @@ def main() -> int:
         added = False
         for rule in (
             "(allow hal_health_default hal_health_default_exec (file (execute execute_no_trans)))",
+            "(allow hal_health_default sysfs_tc_charger_file (file (read open getattr)))",
+            "(allow hal_health_default sysfs_tc_charger_file (dir (search read open getattr)))",
             "(allow hal_health_default hal_thermal_service (service_manager (find)))",
+            "(allow audioserver_202504 vendor_mtk_audiohal_prop (file (read open getattr map)))",
             "(allow hal_power_default self (capability (sys_nice)))",
             "(allow system_app_202504 hal_power_service (service_manager (find)))",
             "(allow system_app_202504 hal_power_default (binder (call transfer)))",
@@ -448,6 +451,7 @@ def main() -> int:
         has_log = any(l.strip().startswith("mkdir /data/log/summary ") for l in lines)
         has_rc = any(l.strip() == "restorecon_recursive /data/log" for l in lines)
         has_dpi = any("/system/bin/wm density 480" in l for l in lines)
+        has_sfc = any("settings put system super_fast_charging 1" in l for l in lines)
         out = []
         changed = False
         for line in lines:
@@ -461,9 +465,13 @@ def main() -> int:
             if not has_rc and line.strip().startswith("mkdir /data/log/panel_screenshot_log "):
                 out.append("    restorecon_recursive /data/log")
                 changed = True
-            if not has_dpi and line.strip() == "on property:sys.boot_completed=1":
-                out.append("    exec_background - system system -- /system/bin/wm density 480")
-                changed = True
+            if line.strip() == "on property:sys.boot_completed=1":
+                if not has_dpi:
+                    out.append("    exec_background - system system -- /system/bin/wm density 480")
+                    changed = True
+                if not has_sfc:
+                    out.append("    exec_background - system system -- /system/bin/settings put system super_fast_charging 1")
+                    changed = True
         if changed:
             write_text_atomic(init_rc, "\n".join(out) + "\n")
             print("[init.rc] added /data/overlays/preferences, /data/log/summary, restorecon_recursive /data/log, wm density 480")
@@ -588,6 +596,40 @@ def main() -> int:
             r"/(vendor|system/vendor)/bin/hw/health_launcher",
         )
         print("[vendor_file_contexts] removed /data/log override and added health/hyper/shim labels")
+
+    # 18. Register X6871OneUI9PowerOverlay.apk (5000 mAh power_profile.xml) in product configs
+    p_ov = pr / "product/overlay/X6871OneUI9PowerOverlay.apk"
+    if p_ov.is_file():
+        pfc = pr / "config/product_file_contexts"
+        pfs = pr / "config/product_fs_config"
+        ensure_config_line(pfc, r"/product/overlay/X6871OneUI9PowerOverlay\.apk u:object_r:system_file:s0", r"/product/overlay/X6871OneUI9PowerOverlay\.apk")
+        ensure_config_line(pfs, "product/overlay/X6871OneUI9PowerOverlay.apk 0 0 0644", "product/overlay/X6871OneUI9PowerOverlay.apk")
+        print("[product/overlay] registered X6871OneUI9PowerOverlay.apk (5000 mAh)")
+
+    # 19. Dual-speaker floating_feature + 48kHz audio_policy + vendor.dolby.* property context
+    ff = pr / "system/system/etc/floating_feature.xml"
+    if ff.is_file():
+        ff_txt = read_text(ff)
+        ff_new = ff_txt.replace(
+            "<SEC_FLOATING_FEATURE_AUDIO_NUMBER_OF_SPEAKER>1</SEC_FLOATING_FEATURE_AUDIO_NUMBER_OF_SPEAKER>",
+            "<SEC_FLOATING_FEATURE_AUDIO_NUMBER_OF_SPEAKER>2</SEC_FLOATING_FEATURE_AUDIO_NUMBER_OF_SPEAKER>",
+        )
+        if ff_new != ff_txt:
+            write_text_atomic(ff, ff_new)
+            print("[floating_feature.xml] set AUDIO_NUMBER_OF_SPEAKER=2")
+
+    apc = sr / "vendor/etc/audio_policy_configuration.xml"
+    if apc.is_file():
+        apc_txt = read_text(apc)
+        apc_new = apc_txt.replace('samplingRates="44100 48000"', 'samplingRates="48000 44100"')
+        if apc_new != apc_txt:
+            write_text_atomic(apc, apc_new)
+            print("[audio_policy_configuration.xml] preferred 48000 Hz over 44100 Hz")
+
+    vpc = sr / "vendor/etc/selinux/vendor_property_contexts"
+    if vpc.is_file():
+        ensure_config_line(vpc, "vendor.dolby.    u:object_r:vendor_mtk_audiohal_prop:s0", "vendor.dolby.")
+        print("[vendor_property_contexts] labeled vendor.dolby.* as vendor_mtk_audiohal_prop")
 
     print("APPLY_SNAP_DONE")
     return 0
