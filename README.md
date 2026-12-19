@@ -62,6 +62,13 @@ Round 4 DSU boot passed `FingerprintHandler` and crashed in `SemWifiApChipInfo.c
 - `vendor/etc/selinux/vendor_property_contexts`: mapped `vendor.wifi.dualconcurrent.interface` to `vendor_sem_wifi_prop`.
 - `odm/etc/selinux/odm_sepolicy.cil`: declared `vendor_sem_wifi_prop` (`property_type`, `vendor_property_type`, `vendor_public_property_type`) and allowed `system_server` to set and read it.
 
+## Round 6 Fix (Duplicate `property_contexts` Prefix Match)
+
+Round 5 panicked `init` (`Unable to serialize property contexts: Duplicate prefix match detected for 'vendor.wifi.dualconcurrent.interface'`) because `system_ext/etc/selinux/system_ext_property_contexts:745` already maps it to `wifi_log_prop`.
+
+- Removed the duplicate entry from `vendor/etc/selinux/vendor_property_contexts`.
+- Replaced `vendor_sem_wifi_prop` in `odm/etc/selinux/odm_sepolicy.cil` with `(allow system_server wifi_log_prop (property_service (set)))` and `(file (read getattr map open))`.
+
 ## Rebuilding
 
 ```powershell
