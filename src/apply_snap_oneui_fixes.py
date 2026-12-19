@@ -405,6 +405,27 @@ def main() -> int:
             write_text_atomic(init_rc, "\n".join(out) + "\n")
             print("[init.rc] added /data/overlays/preferences and /data/log/summary")
 
+    # 14. Copy SM-S948B vendor/etc/{passwd,group} so Samsung 5000..5999 vendor_* UIDs
+    # resolve in getpwuid() and selinux_android_setcontext() (stops scpm/sdhms RescueParty).
+    for name in ("passwd", "group"):
+        src_pg = pvr / "etc" / name
+        dst_pg = sr / "vendor/etc" / name
+        if src_pg.is_file():
+            copy_unlink(src_pg, dst_pg, 0o644)
+            ensure_config_line(vfc, rf"/(vendor|system/vendor)/etc/{name} u:object_r:vendor_configs_file:s0", rf"/(vendor|system/vendor)/etc/{name}")
+            ensure_config_line(vfs, f"vendor/etc/{name} 0 0 0644", f"vendor/etc/{name}")
+    print("[vendor/etc/passwd+group] installed SM-S948B Samsung vendor_* UID/GID tables")
+
+    # 15. Provide /vendor/etc/audio_effects_sec.xml from stock audio_effects.xml
+    # (libeffectsconfig.so looks for audio_effects_sec.xml and aborts audioserver without it).
+    ae_src = sr / "vendor/etc/audio_effects.xml"
+    ae_dst = sr / "vendor/etc/audio_effects_sec.xml"
+    if ae_src.is_file():
+        copy_unlink(ae_src, ae_dst, 0o644)
+        ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/audio_effects_sec\.xml u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/audio_effects_sec\.xml")
+        ensure_config_line(vfs, "vendor/etc/audio_effects_sec.xml 0 0 0644", "vendor/etc/audio_effects_sec.xml")
+        print("[audio_effects_sec.xml] copied from stock audio_effects.xml")
+
     print("APPLY_SNAP_DONE")
     return 0
 

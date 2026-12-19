@@ -69,6 +69,13 @@ Round 5 panicked `init` (`Unable to serialize property contexts: Duplicate prefi
 - Removed the duplicate entry from `vendor/etc/selinux/vendor_property_contexts`.
 - Replaced `vendor_sem_wifi_prop` in `odm/etc/selinux/odm_sepolicy.cil` with `(allow system_server wifi_log_prop (property_service (set)))` and `(file (read getattr map open))`.
 
+## Round 7 Fixes (Samsung `vendor_*` UIDs & `audio_effects_sec.xml`)
+
+Round 6 DSU reached `SYSTEM_USER_UNLOCK_MSG` and `AM_BOOT_PROGRESS ensureBootCompleted`, then hit `RescueParty WARM_REBOOT by com.sec.android.sdhms` because Samsung apps using UIDs `5004..5959` (`scpm`, `scloud`, `cmh`, `kgclient`, etc.) failed `selinux_android_setcontext()` on stock's empty `vendor/etc/{passwd,group}`. `audioserver` also aborted on missing `/vendor/etc/audio_effects_sec.xml`.
+
+- `vendor/etc/passwd` & `vendor/etc/group`: copied from `SM-S948B` so all Samsung `5000..5999` `vendor_*` UIDs/GIDs resolve.
+- `vendor/etc/audio_effects_sec.xml`: copied from stock's `vendor/etc/audio_effects.xml` (`audio_effects_conf v2.0`).
+
 ## Rebuilding
 
 ```powershell
