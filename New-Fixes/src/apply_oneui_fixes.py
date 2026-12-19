@@ -328,6 +328,35 @@ def main() -> int:
             else:
                 print("[health HAL vintf] already version 5")
 
+        # Round 27: install OneUI's own vendor.samsung.hardware.hyper-service
+        # (ISehHyPer/default) using existing libcpx.so and hal_power_default.
+        hyper_files = [
+            ("bin/hw/vendor.samsung.hardware.hyper-service", 0o755, r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.hyper-service", "u:object_r:hal_power_default_exec:s0"),
+            ("lib64/libSamsungHyper.so", 0o644, r"/(vendor|system/vendor)/lib64/libSamsungHyper\.so", "u:object_r:vendor_file:s0"),
+            ("lib64/vendor.samsung.hardware.hyper-V2-ndk.so", 0o644, r"/(vendor|system/vendor)/lib64/vendor\.samsung\.hardware\.hyper-V2-ndk\.so", "u:object_r:vendor_file:s0"),
+        ]
+        if all((pvr / rel).is_file() for rel, _, _, _ in hyper_files):
+            for rel, mode, fc_pat, fc_ctx in hyper_files:
+                copy_unlink(pvr / rel, sr / "vendor" / rel, mode)
+                patch_libcpx(sr / "vendor" / rel)
+                ensure_config_line(vfc, f"{fc_pat} {fc_ctx}", fc_pat)
+                gid = 2000 if mode == 0o755 else 0
+                ensure_config_line(vfs, f"vendor/{rel} 0 {gid} 0{mode:o}", f"vendor/{rel}")
+            copy_unlink(pvr / "etc/init/hyper-default-sec.rc", sr / "vendor/etc/init/hyper-default-sec.rc", 0o644)
+            ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/init/hyper-default-sec\.rc u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/init/hyper-default-sec\.rc")
+            ensure_config_line(vfs, "vendor/etc/init/hyper-default-sec.rc 0 0 0644", "vendor/etc/init/hyper-default-sec.rc")
+            copy_unlink(pvr / "etc/vintf/manifest/hyper-default-sec.xml", sr / "vendor/etc/vintf/manifest/hyper-default-sec.xml", 0o644)
+            ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/vintf/manifest/hyper-default-sec\.xml u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/vintf/manifest/hyper-default-sec\.xml")
+            ensure_config_line(vfs, "vendor/etc/vintf/manifest/hyper-default-sec.xml 0 0 0644", "vendor/etc/vintf/manifest/hyper-default-sec.xml")
+            vsc = sr / "vendor/etc/selinux/vendor_service_contexts"
+            if vsc.is_file():
+                ensure_config_line(
+                    vsc,
+                    "vendor.samsung.hardware.hyper.ISehHyPer/default\tu:object_r:hal_power_service:s0",
+                    "vendor.samsung.hardware.hyper.ISehHyPer/default",
+                )
+            print("[hyper HAL] installed vendor.samsung.hardware.hyper-service + 2 libs + rc + xml")
+
     # Round 23/25: label OneUI and MTK sockets so init can bind them
     # (stops 5x imsd exit 1, 30x perfmond loops, and 38x socket_device denials).
     plat_fc = pr / "system/system/etc/selinux/plat_file_contexts"

@@ -871,6 +871,52 @@ following the same stub-link pattern as `X6871-COS-17-Fixes/src/build_charger_ha
   `getIccCardStatusResponse: Invalid response` and 2x `Error getting ICC
   status`, leaving `mSimState[0]=UNKNOWN` and `defaultSubId=-1`.
 
+### 27. Port OneUI `ISehHyPer/default` HAL and fix remaining Round 26 SELinux denials (Round 27)
+
+Checked OneUI donor `vendor/bin/hw/` first before building custom shims.
+Found `vendor.samsung.hardware.hyper-service` (52 KB),
+`vendor.samsung.hardware.sysinput-service` (254 KB), and
+`vendor.samsung.hardware.tlc.kg-service` (86 KB) already present in the donor
+vendor image. Stock already ships `libcrypto.so`, `libjsoncpp.so`, and
+`libcpx.so`. `ISehThermal` is not a standalone binary in the donor (it lives
+inside OneUI's `android.hardware.thermal-service.mediatek`).
+
+Applied on Stock ROM (`X6871-16.3.0.155SP22(IN009PF001AZ)`) and persisted in
+`New-Fixes/src/apply_oneui_fixes.py`. Zero APKs or JARs were patched.
+
+- `vendor.img` (`984e2fb656082a3f0b0463cbfcb1d686de2513aad1ab12b372fbd12390f62310`, `975679488` B):
+  - Installed OneUI's `bin/hw/vendor.samsung.hardware.hyper-service`,
+    `lib64/libSamsungHyper.so`, and
+    `lib64/vendor.samsung.hardware.hyper-V2-ndk.so`, each patched
+    `libc++.so` -> `libcpx.so`.
+  - Installed `etc/init/hyper-default-sec.rc` and
+    `etc/vintf/manifest/hyper-default-sec.xml`.
+  - Registered `vendor.samsung.hardware.hyper.ISehHyPer/default` in
+    `vendor/etc/selinux/vendor_service_contexts` as
+    `u:object_r:hal_power_service:s0` (runs in existing `hal_power_default`
+    domain; targets the 138x `HYPER_NATIVE_INTF` spam).
+- `odm.img` (`2ce37aa4ff78e580deba445bbbf6fb6512fd86e2561c3006263a4f04d9a769ea`, `946614272` B):
+  - Appended 15 SELinux `allow` rules to `odm/etc/selinux/odm_sepolicy.cil`
+    covering `connsyslogger consyslog_data_file` (`file` and `fifo_file`),
+    `system_server apex_tethering_data_file ioctl`, `system_server`/
+    `system_app mdlog_data_file`, `system_server dnsproxyd_socket`,
+    `tran_tp_binder vndbinder_device`, and `system_app`/`system_server` <->
+    `hal_power_default` (`hal_power_service` find + bidirectional binder).
+- Verification:
+  - `secilc` compiled `odm/etc/selinux/precompiled_sepolicy` with zero errors.
+  - `stage_and_pack.py --debug-adb --reuse-staged --only "vendor odm"` exited
+    `0`, passed `fsck.erofs` and read-only loop-mount checks, and confirmed
+    `NEEDED: libcpx.so` on all three hyper binaries plus all 15
+    `odm_sepolicy.cil` rules inside the packed EROFS images.
+  - Not yet booted on DSU.
+- Still open (next Zig `0.14.0` custom HAL pass):
+  - `vendor.samsung.hardware.thermal.ISehThermal/default` (not a standalone
+    donor binary; stops `sehhealth-service: sehtBinder.get() is null`).
+  - `IHealth`/`BatteryPropertiesRegistrar` `getProperty(1/3/4) = LONG_MIN`
+    and `charge_full` `500000 -> 5000000` uAh scaling.
+  - `IRadioSim/slot1` proxy to retry `GET_SIM_STATUS` after `RADIO_STATE_ON`
+    (fixes `mSimState[0]=UNKNOWN`).
+
 ## Rebuilding
 
 ```powershell
