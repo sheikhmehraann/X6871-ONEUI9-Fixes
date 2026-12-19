@@ -843,8 +843,8 @@ def main() -> int:
             ensure_config_line(fc, r"/system/bin/x6871_display_bridge\.sh u:object_r:system_file:s0", r"/system/bin/x6871_display_bridge\.sh")
             ensure_config_line(fc, r"/system/etc/init/x6871_display_bridge\.rc u:object_r:system_file:s0", r"/system/etc/init/x6871_display_bridge\.rc")
     if sfs.is_file():
-        ensure_config_line(sfs, "system/bin/x6871_display_bridge.sh 0 2000 0755", "system/bin/x6871_display_bridge.sh")
-        ensure_config_line(sfs, "system/etc/init/x6871_display_bridge.rc 0 0 0644", "system/etc/init/x6871_display_bridge.rc")
+        ensure_config_line(sfs, "system/system/bin/x6871_display_bridge.sh 0 2000 0755", "system/system/bin/x6871_display_bridge.sh")
+        ensure_config_line(sfs, "system/system/etc/init/x6871_display_bridge.rc 0 0 0644", "system/system/etc/init/x6871_display_bridge.rc")
     print("[display] installed x6871_display_bridge.sh + init RC")
 
     # Install Samsung TextDecoder-encoded customer_carrier_feature.json to expose
@@ -898,16 +898,14 @@ def main() -> int:
         if fc.is_file():
             ensure_config_line(fc, r"/system/etc/carrier(/.*)? u:object_r:system_file:s0", r"/system/etc/carrier")
     if sfs.is_file():
-        ensure_config_line(sfs, "system/etc/carrier 0 0 0755", "system/etc/carrier ")
-        ensure_config_line(sfs, "system/etc/carrier/customer_carrier_feature.json 0 0 0644", "system/etc/carrier/customer_carrier_feature.json")
+        ensure_config_line(sfs, "system/system/etc/carrier 0 0 0755", "system/system/etc/carrier ")
+        ensure_config_line(sfs, "system/system/etc/carrier/customer_carrier_feature.json 0 0 0644", "system/system/etc/carrier/customer_carrier_feature.json")
     sys_bp = pr / "system/system/build.prop"
     if sys_bp.is_file():
-        patch_prop_file(sys_bp, {
-            "persist.radio.def_network=": "persist.radio.def_network=26,26",
-            "persist.sys.nw_path=": "persist.sys.nw_path=/system/etc/carrier",
-            "mdc.system.nw_path=": "mdc.system.nw_path=/system/etc/carrier",
-            "persist.sys.matched_code=": "persist.sys.matched_code=UKN",
-        })
+        ensure_config_line(sys_bp, "persist.radio.def_network=26,26", "persist.radio.def_network=")
+        ensure_config_line(sys_bp, "persist.sys.nw_path=/system/etc/carrier", "persist.sys.nw_path=")
+        ensure_config_line(sys_bp, "mdc.system.nw_path=/system/etc/carrier", "mdc.system.nw_path=")
+        ensure_config_line(sys_bp, "persist.sys.matched_code=UKN", "persist.sys.matched_code=")
     print("[carrier] installed encoded customer_carrier_feature.json (ADD_5GONLY) + persist.radio.def_network=26,26")
 
     # Full Samsung identity in vendor/build.prop and odm/etc/build.prop
