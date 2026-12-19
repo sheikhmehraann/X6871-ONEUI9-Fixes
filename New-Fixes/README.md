@@ -149,6 +149,31 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   `e61fa9f32fb666552d34930a59ba290c4125279543ead9b2f921a048353648b8` and
   SELinux label `u:object_r:system_lib_file:s0`.
 
+### 9. Disable incompatible stock `IFingerprint/default` in `odm.img` (Round 9)
+
+- Round 8 fixed `libvibratorservice.so` completely: zero vibrator crashes in
+  `pm9.bin`.
+- `system_server` then crashed in `FingerprintHandler` with
+  `java.lang.IllegalArgumentException` inside
+  `vendor.samsung.hardware.biometrics.fingerprint.ISehFingerprint$Stub$Proxy.sehRequest`,
+  called from `SemFpBaseRequestClient.startHalOperation()` during
+  `FingerprintInternalEnumerateClient`.
+- Stock X6871's `IFingerprint/default` HAL (declared in
+  `odm/etc/vintf/manifest/fingerprint-default.xml` and started by
+  `odm/etc/init/fingerprint-default.rc`) returns a non-Samsung binder
+  extension, so OneUI's `sehRequest()` transaction fails with
+  `STATUS_BAD_VALUE` (`IllegalArgumentException`) and brings down
+  `system_server`.
+- For minimal boot without patching `services.jar`, emptied
+  `odm/etc/vintf/manifest/fingerprint-default.xml` and added `disabled` to
+  `service vendor.fingerprint-default` in `odm/etc/init/fingerprint-default.rc`.
+  `odm/etc/selinux/precompiled_sepolicy` (`1945908` bytes) stays untouched.
+- Repacked only `odm.img` to
+  `/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/odm.img`
+  (`abf09f967c8afce0ec40683ce7baed27022eed3ec5dace506783edcf8390df23`,
+  `946610176` bytes). Note: fingerprint will stay disabled until a proper
+  `ISehFingerprint` shim or HAL wrapper is built after boot succeeds.
+
 ## Rebuilding
 
 ```powershell
