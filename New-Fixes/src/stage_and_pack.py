@@ -172,6 +172,13 @@ if has_part system; then
   echo "OK vintf compat optional=$OPT_CNT/$TOT_CNT"
   grep -n "napproxyd" "$MNT/system/etc/init/netd.rc"
   grep -n "napproxyd" "$MNT/system/etc/selinux/plat_file_contexts"
+  $PY -c '
+with open("/data/local/tmp/_oneui_ver_mnt/system/lib64/libvibratorservice.so", "rb") as f:
+    for b in [0x1ac24,0x1ad24,0x1ae24,0x1af24,0x1b024,0x1b124,0x1b224,0x1b324]:
+        f.seek(b)
+        assert f.read(8).hex() == "1400805211000014", f"mismatch at {hex(b)}"
+print("OK libvibratorservice.so 8/8 supports* patched")
+'
   umount "$MNT"
 fi
 

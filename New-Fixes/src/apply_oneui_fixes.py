@@ -198,6 +198,39 @@ def main() -> int:
         else:
             print("[plat_file_contexts] /dev/socket/napproxyd already present")
 
+    # OneUI 9 AidlHalWrapper::supports* methods dereference getSehHal() without
+    # a null check, crashing system_server in startOtherServices() on stock MTK
+    # vibrator HAL. Patch all 8 identical capability queries (0x1ac24..0x1b324)
+    # to skip getSehHal() and jump straight to HalResult<bool>::ok(false).
+    # Keeps stock /vendor/bin/hw/android.hardware.vibrator-service.mediatek intact.
+    vib_so = pr / "system/system/lib64/libvibratorservice.so"
+    if vib_so.is_file():
+        vib_data = bytearray(vib_so.read_bytes())
+        expected_tail = bytes.fromhex("890218327f0a00b97f220079084100917fa2003969920278680200f9")
+        mov_w20_0 = bytes.fromhex("14008052")
+        b_plus_44 = bytes.fromhex("11000014")
+        bases = [0x1AC24, 0x1AD24, 0x1AE24, 0x1AF24, 0x1B024, 0x1B124, 0x1B224, 0x1B324]
+        patched = 0
+        already = 0
+        for b in bases:
+            if bytes(vib_data[b + 0x50 : b + 0x6C]) != expected_tail:
+                raise ValueError(f"libvibratorservice.so ok_tail mismatch at 0x{b:x}")
+            cur = bytes(vib_data[b : b + 8])
+            if cur == mov_w20_0 + b_plus_44:
+                already += 1
+                continue
+            if bytes(vib_data[b - 8 : b]) != bytes.fromhex("bf431f38ff0f00f9"):
+                raise ValueError(f"libvibratorservice.so prologue mismatch at 0x{b:x}")
+            vib_data[b : b + 4] = mov_w20_0
+            vib_data[b + 4 : b + 8] = b_plus_44
+            patched += 1
+        if patched:
+            tmp = vib_so.with_suffix(".so.tmp_ephs")
+            tmp.write_bytes(vib_data)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, vib_so)
+        print(f"[libvibratorservice.so] patched={patched} already={already}")
+
     # OneUI 9 BatteryService.onStart() casts IHealth/default->getExtension() to
     # vendor.samsung.hardware.health.ISehHealth with no null check. Copy OneUI's
     # own vendor.samsung.hardware.health-service (V5 + ISehHealth extension) and

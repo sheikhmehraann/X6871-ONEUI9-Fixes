@@ -1,8 +1,8 @@
 # Packed EROFS images on device
-# Round 6 (--debug-adb --reuse-staged --only vendor -> /storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/)
-# system.img is Round 3 (/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/).
+# Round 7 (only system.img repacked -> /storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/system.img)
+# vendor.img is Round 6 (/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/vendor.img).
 # system_ext, product, and odm are unchanged from Round 1 (/data/DNA/DNA_ONEUI-Out/).
-a1ed3fc531bfbcb7ace06ac3664be25af7cd6f04ddbd6af3ca3522e731fd6a41  system.img  # 3461050368 bytes (Round 3)
+eb34c496498f8f96f1715f3a99b409cd28f6de125ce8920e62a1e1d5bd2f0f5c  system.img  # 3461050368 bytes (Round 7)
 abbb1c4510e05e74813b61b47b621042dec079dddc58c253bece180f79e45ef3  system_ext.img  # 285073408 bytes (Round 1, unchanged)
 37e61519f07407f250b988018f8f98eaabc427798fa8f82cf4d308dd96624d99  product.img  # 1573928960 bytes (Round 1, unchanged)
 c9910ed319fda48387bfcec18baa0b2ae492c971a4cac81e575fb6726f4ae154  vendor.img  # 975286272 bytes (Round 6)

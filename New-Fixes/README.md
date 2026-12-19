@@ -88,6 +88,22 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   untouched. Verified on the loop-mounted packed `vendor.img`: SELinux labels,
   `DT_SONAME`/`DT_NEEDED`, and live exec (`ENV_RC=124` under `timeout 2`).
 
+### 7. `libvibratorservice.so` `getSehHal()` null-dereference (Round 7)
+
+- Round 6 fixed `vendor.samsung.hardware.health-service` completely:
+  `StartBatteryService` (`5097ms` to `12363ms`) and `startCoreServices` both
+  passed in `pmsg-ramoops-0`.
+- `system_server` then crashed in `startOtherServices()` inside
+  `/system/lib64/libvibratorservice.so`:
+  `android::vibrator::AidlHalWrapper::supportsHapticEngine()+64`
+  (`SIGSEGV`, null pointer dereference at `0x1ac30`) because stock X6871's MTK
+  vibrator HAL does not expose Samsung's `ISehVibrator` extension.
+- Patched all 8 identical `supports*` capability queries (`0x1ac24` to
+  `0x1b324`, spaced by `0x100`) to skip `getSehHal()` and return
+  `HalResult<bool>::ok(false)` (`14008052 11000014` -> `MOV w20, #0; B +0x44`),
+  leaving stock `/vendor/bin/hw/android.hardware.vibrator-service.mediatek`
+  intact for real hardware haptics.
+
 ## Rebuilding
 
 ```powershell
