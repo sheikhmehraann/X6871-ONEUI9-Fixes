@@ -71,6 +71,7 @@ echo "=== [2/5] Applying OneUI New-Fixes ==="
 $PY "$WORK/apply_oneui_fixes.py" \
   --port-root "$PORT_STAGE" \
   --stock-root "$STOCK_STAGE" \
+  --port-vendor-root "$PORT_BASE/vendor" \
   --cgroups-json "$WORK/cgroups.json" \
   $DEBUG_ADB_FLAG
 
@@ -185,6 +186,13 @@ if has_part vendor; then
   mount -o ro,loop "$OUT_DIR/vendor.img" "$MNT"
   DUP_CNT=$(grep -v '^[[:space:]]*#' "$MNT/etc/selinux/vendor_hwservice_contexts" | grep -v '^[[:space:]]*$' | awk '{print $1}' | sort | uniq -d | wc -l)
   echo "OK vendor_hwservice_contexts dups=$DUP_CNT"
+  ls -la "$MNT/bin/hw/vendor.samsung.hardware.health-service" \
+         "$MNT/lib64/android.hardware.health-V5-ndk.so" \
+         "$MNT/lib64/vendor.samsung.hardware.health-V1-ndk.so" \
+         "$MNT/lib64/vendor.samsung.hardware.thermal-V1-ndk.so" \
+         "$MNT/lib64/android.hardware.thermal-V3-ndk.so"
+  grep -n "health-service" "$MNT/etc/init/android.hardware.health-service.example.rc"
+  grep -n "<version>" "$MNT/etc/vintf/manifest/android.hardware.health-service.example.xml"
   umount "$MNT"
 fi
 

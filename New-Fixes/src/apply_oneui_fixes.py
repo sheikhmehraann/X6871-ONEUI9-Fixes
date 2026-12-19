@@ -119,10 +119,23 @@ def dedup_hwservice_contexts(path: Path) -> int:
     return removed
 
 
+def ensure_config_line(path: Path, line: str, key: str) -> bool:
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing DNA config: {path}")
+    text = read_text(path)
+    for existing in text.splitlines():
+        if existing.strip().startswith(key + " "):
+            return False
+    sep = "" if (not text or text.endswith("\n")) else "\n"
+    write_text_atomic(path, text + sep + line + "\n")
+    return True
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port-root", required=True, type=Path)
     ap.add_argument("--stock-root", required=True, type=Path)
+    ap.add_argument("--port-vendor-root", type=Path, default=None)
     ap.add_argument("--cgroups-json", required=True, type=Path)
     ap.add_argument("--debug-adb", action="store_true")
     args = ap.parse_args()
@@ -184,6 +197,56 @@ def main() -> int:
             print("[plat_file_contexts] added /dev/socket/napproxyd")
         else:
             print("[plat_file_contexts] /dev/socket/napproxyd already present")
+
+    # OneUI 9 BatteryService.onStart() casts IHealth/default->getExtension() to
+    # vendor.samsung.hardware.health.ISehHealth with no null check. Copy OneUI's
+    # own vendor.samsung.hardware.health-service (V5 + ISehHealth extension) and
+    # its 4 vendor-namespace NDK libs into staged stock vendor instead of
+    # patching services.jar.
+    pvr = args.port_vendor_root
+    if pvr and pvr.is_dir():
+        health_files = [
+            ("bin/hw/vendor.samsung.hardware.health-service", 0o755, r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.health-service", "u:object_r:hal_health_default_exec:s0"),
+            ("lib64/android.hardware.health-V5-ndk.so", 0o644, r"/(vendor|system/vendor)/lib64/android\.hardware\.health-V5-ndk\.so", "u:object_r:vendor_file:s0"),
+            ("lib64/vendor.samsung.hardware.health-V1-ndk.so", 0o644, r"/(vendor|system/vendor)/lib64/vendor\.samsung\.hardware\.health-V1-ndk\.so", "u:object_r:vendor_file:s0"),
+            ("lib64/vendor.samsung.hardware.thermal-V1-ndk.so", 0o644, r"/(vendor|system/vendor)/lib64/vendor\.samsung\.hardware\.thermal-V1-ndk\.so", "u:object_r:vendor_file:s0"),
+            ("lib64/android.hardware.thermal-V3-ndk.so", 0o644, r"/(vendor|system/vendor)/lib64/android\.hardware\.thermal-V3-ndk\.so", "u:object_r:vendor_file:s0"),
+        ]
+        vfc = sr / "config/vendor_file_contexts"
+        vfs = sr / "config/vendor_fs_config"
+        for rel, mode, fc_pat, fc_ctx in health_files:
+            src = pvr / rel
+            dst = sr / "vendor" / rel
+            if not src.is_file():
+                raise FileNotFoundError(f"Missing OneUI health HAL file: {src}")
+            copy_unlink(src, dst, mode)
+            ensure_config_line(vfc, f"{fc_pat} {fc_ctx}", fc_pat)
+            gid = 2000 if mode == 0o755 else 0
+            ensure_config_line(vfs, f"vendor/{rel} 0 {gid} 0{mode:o}", f"vendor/{rel}")
+        print("[health HAL] installed vendor.samsung.hardware.health-service + 4 NDK libs")
+
+        hrc = sr / "vendor/etc/init/android.hardware.health-service.example.rc"
+        if hrc.is_file():
+            old = read_text(hrc)
+            new = old.replace(
+                "/vendor/bin/hw/android.hardware.health-service.example",
+                "/vendor/bin/hw/vendor.samsung.hardware.health-service",
+            )
+            if new != old:
+                write_text_atomic(hrc, new)
+                print("[health HAL rc] switched vendor.health-default to Samsung health service")
+            else:
+                print("[health HAL rc] already switched")
+
+        hxml = sr / "vendor/etc/vintf/manifest/android.hardware.health-service.example.xml"
+        if hxml.is_file():
+            old = read_text(hxml)
+            new = old.replace("<version>4</version>", "<version>5</version>")
+            if new != old:
+                write_text_atomic(hxml, new)
+                print("[health HAL vintf] bumped IHealth version 4 -> 5")
+            else:
+                print("[health HAL vintf] already version 5")
 
     print("APPLY_DONE")
     return 0

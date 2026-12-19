@@ -1,9 +1,9 @@
 # Packed EROFS images on device
-# Round 3 (--debug-adb --reuse-staged --only system -> /storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/)
-# system_ext, product, vendor, and odm are unchanged from Round 1 (/data/DNA/DNA_ONEUI-Out/).
-# Total packed size across all 5 images: 7241138176 bytes (6.74 GiB)
+# Round 4 (--debug-adb --reuse-staged --only vendor -> /storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/)
+# system.img is Round 3 (/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/).
+# system_ext, product, and odm are unchanged from Round 1 (/data/DNA/DNA_ONEUI-Out/).
 a1ed3fc531bfbcb7ace06ac3664be25af7cd6f04ddbd6af3ca3522e731fd6a41  system.img  # 3461050368 bytes (Round 3)
 abbb1c4510e05e74813b61b47b621042dec079dddc58c253bece180f79e45ef3  system_ext.img  # 285073408 bytes (Round 1, unchanged)
 37e61519f07407f250b988018f8f98eaabc427798fa8f82cf4d308dd96624d99  product.img  # 1573928960 bytes (Round 1, unchanged)
-78e4c78784f86614c9fa5b0809eb12451a26797352a2546e788a096098eaac55  vendor.img  # 974475264 bytes (Round 1, unchanged)
+bcde0f22a30c986c3e30bfa0171e98346b1aac61e19b9ed23dec7d9f75381b1b  vendor.img  # 974696448 bytes (Round 4)
 27ca1320777c3700142b1cd4a47362e73d56d01a3f747f7468a2dfb2688e7aa4  odm.img  # 946610176 bytes (Round 1, unchanged)

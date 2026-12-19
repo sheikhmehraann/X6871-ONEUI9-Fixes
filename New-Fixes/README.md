@@ -56,6 +56,28 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   `/dev/socket/napproxyd	u:object_r:dnsproxyd_socket:s0` so `init` can create
   the socket cleanly under SELinux Enforcing.
 
+### 6. Samsung `ISehHealth` HAL extension (Round 4)
+
+- Round 3 fixed `netd` (`napproxyd` labeled `dnsproxyd_socket`), and
+  `system_server` progressed through `Preload Classes`, `Preload Resources`,
+  `StartPackageManagerService`, and `startBootstrapServices`.
+- `BatteryService.onStart()` then threw a `NullPointerException` in
+  `HealthRegCallbackAidl.onRegistration()` because OneUI 9's
+  `HealthServiceWrapperAidl` casts `IHealth/default->getExtension()` to
+  `vendor.samsung.hardware.health.ISehHealth` with no null check.
+- Instead of patching `services.jar`, copied OneUI's own
+  `vendor.samsung.hardware.health-service` and its 4 vendor-namespace NDK libs
+  into staged stock `vendor` (same `hal_health_default_exec` domain):
+  - `vendor/bin/hw/vendor.samsung.hardware.health-service`
+  - `vendor/lib64/android.hardware.health-V5-ndk.so`
+  - `vendor/lib64/vendor.samsung.hardware.health-V1-ndk.so`
+  - `vendor/lib64/vendor.samsung.hardware.thermal-V1-ndk.so`
+  - `vendor/lib64/android.hardware.thermal-V3-ndk.so`
+- Switched `vendor/etc/init/android.hardware.health-service.example.rc` to run
+  `/vendor/bin/hw/vendor.samsung.hardware.health-service` and bumped
+  `vendor/etc/vintf/manifest/android.hardware.health-service.example.xml` from
+  `<version>4</version>` to `<version>5</version>`.
+
 ## Rebuilding
 
 ```powershell
