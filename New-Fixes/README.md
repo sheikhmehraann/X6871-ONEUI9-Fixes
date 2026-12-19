@@ -266,6 +266,33 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   the Setup Wizard loading hang, and the charging dialog can be inspected and
   fixed live with `adb root`.
 
+### 14. Live ADB bring-up, `themecenter` fix, and remaining findings (Round 14)
+
+- Round 13 booted OneUI 9 (`CP2A.260605.016.M076BXXS5CZK4`) to
+  `sys.boot_completed=1`, SELinux `Enforcing`, `sys.usb.config=adb`, and live
+  `adb root` (`u:r:su:s0`).
+- Live fix applied and verified after soft reboot (`stop; sleep 2; start`):
+  - Created `/data/overlays/preferences` (`system:system`, `0775`) so
+    `com.samsung.android.themecenter` stops crashing with
+    `IllegalStateException: openDatabase must be called before calling this method`
+    (verified PID `6511` stays alive with zero crashes).
+  - Created `/data/log/summary` (`system:log`, `0775`) for `LsLogSummary` and
+    `SecSetupWizard` logging.
+- Remaining issues diagnosed from the 10.6 MB live `logcat` (to be baked into
+  the next image repack):
+  - `audioserver` aborts during output effect creation with
+    `Could not parse effect configuration in any of the default locations`
+    because OneUI's `libeffectsconfig.so` looks for `audio_effects_sec.xml`
+    instead of stock's `audio_effects.xml` (both `vendor/etc/audio_effects.xml`
+    and `system/etc/audio_effects.xml` are valid XML).
+  - Charging dialog comes from `PowerUI.ChargerCompatUI: showIncompatible`
+    (and `BSOHChargingDataCollector` missing `/sys/class/power_supply/battery/support_functions`
+    on stock MTK kernel).
+  - `SecSetupWizard` launches `SetupWizardPreActionActivity` while user 0
+    reports `UsageStatsService: Failed to report event for locked user 0` and
+    `Invalid resource ID 0x00000000`.
+  - `dumpstate` aborts in `removeOldFiles` (benign crash-reporting cleanup).
+
 ## Rebuilding
 
 ```powershell
