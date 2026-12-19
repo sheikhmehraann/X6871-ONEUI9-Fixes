@@ -1084,6 +1084,37 @@ run live under `adb root` on OneUI 9.0 (`CP2A.260605.016.M076BXXS5CZK4`).
   - `init.svc.connsyslogger=running`
   - `gsm.network.type=NR_SA,Unknown`
 
+### 32. Visual screenshot proof of status bar `0` battery pill vs lockscreen `82%` and `6000 mAh` source (Round 32)
+
+No APKs, JARs, or images were modified in this round.
+
+- Captured live OneUI 9.0 lockscreen screenshot (`ui_awake.png`):
+  - Bottom lockscreen charging indicator displays **`82%`** with a charging
+    bolt (reads `BatteryController.mLevel=82` from `ACTION_BATTERY_CHANGED`).
+  - Top-right status bar battery pill displays **`0`** with a crossed-out
+    charging bolt (matches `online:0, charge_type:0, charger_type:0` in
+    `dumpsys battery` plus early-boot `LONG_MIN` from
+    `BatteryPropertiesRegistrar.getProperty(4)`).
+  - Top-left displays **`No service`** (matches `mSimState[0]=UNKNOWN`).
+- Confirmed live `service call batteryproperties 1 i32 <id>` returns real
+  values after boot completes:
+  - `id=1` (`CHARGE_COUNTER`): `0x64190` (`410000` uAh)
+  - `id=2` (`CURRENT_NOW`): `0x6fbe4` (`457700` uA)
+  - `id=3` (`CURRENT_AVERAGE`): `0x69334` (`430900` uA)
+  - `id=4` (`CAPACITY`): `0x52` (`82`)
+  - `id=6` (`STATUS`): `2` (`Charging`)
+  So `LONG_MIN` only happens during early boot before `health-service` is
+  ready.
+- Confirmed `6000 mAh` source without patching APKs:
+  `/product/overlay/framework-res__a07xddxx__auto_generated_rro_product.apk`
+  contains `res/xml/power_profile.xml` with `6000` (2x) and `5830` (1x).
+  Fix path: add a higher-priority standalone RRO APK in `product/overlay/`
+  overriding `power_profile.xml` to `5000` / `4900` (no modification to the
+  donor APK).
+- Found `/data/adb/ksud` is present on live DSU for future PID-1 `tmpfs`/
+  `overlayfs` live experiments (matching the pattern in
+  `X6871-COS-17-Fixes/src/apply_all_fixes_live.py`).
+
 ## Rebuilding
 
 ```powershell
