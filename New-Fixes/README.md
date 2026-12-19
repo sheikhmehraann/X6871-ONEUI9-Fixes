@@ -415,6 +415,38 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   (`888de304e386ec442e55be6fad20db5c1a7b5bcd484438bd7b757ace2b1fe890`) to
   `/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/`.
 
+### 19. Full unlocked boot to OneUI 9.0 Settings verified live (Round 19)
+
+- Flashed Round 18 `vendor.img` and `odm.img` with Round 16 `system`,
+  `system_ext`, and `product`:
+  - `Enforcing`, `sys.boot_completed=1`, `State: RUNNING_UNLOCKED`,
+    `CP2A.260605.016.M076BXXS5CZK4`, live `adb root`, landed in Settings
+    (`com.android.settings/.Settings$UsbDetailsActivity`).
+  - Across `139,196` lines of live `logcat`:
+    - `SamsungNfcAdapter`: `0`
+    - `selinux_android_setcontext`: `0`
+    - `Unknown authority com.samsung.android.scpm.policy`: `0`
+    - `sys.tile.lazy_booted`: `0`
+    - `audioserver EffectsConfig`: `0`
+    - `hal_health_default` -> `hal_thermal_service`: `0`
+    - `system_server`, `SystemUI`, `SecSetupWizard`, `scloud`, `sharelive`,
+      and `sdhms` crashes: `0`.
+- Remaining items observed live:
+  - `/vendor/bin/hw/android.hardware.nfc2-service.nxp_w` (`vendor.nfc_hal_service`)
+    aborts on startup because `nfc2-service-nxp.xml` was emptied in Round 17.
+    Stopped live with `stop vendor.nfc_hal_service`; add `disabled` to
+    `vendor/etc/init/nfc2-service-nxp.rc` on the next `vendor.img` repack.
+  - Battery capacity shows `Rated: 5830, Typical: 6000` in
+    `dumpsys batterystats` from donor RRO
+    `/product/overlay/framework-res__a07xddxx__auto_generated_rro_product.apk`,
+    while `Estimated battery capacity: 500 mAh` comes from stock MTK kernel
+    reporting `charge_full` / `charge_full_design` as `500000` (10 uAh units).
+    Not patched in-place to respect the no-APK-patching rule; needs either a
+    minimal custom RRO (`config_battery_rated/typical` -> `5000`) or kernel/HAL
+    scaling (`500000` -> `5000000` uAh) on the next repack.
+  - `com.samsung.android.themecenter` still logs `openDatabase` early on boot
+    (`2` crashes) before user 0 unlocks; harmless once unlocked.
+
 ## Rebuilding
 
 ```powershell
