@@ -314,6 +314,35 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   - Minor `vold` denial logged every minute: `ioctlcmd=0xf520` on `/data`
     (`getUsedF2fsFileNode -> errno=13 Permission denied`).
 
+### 15. Bake Round 14 live fixes into `vendor.img` and `odm.img` (Round 15)
+
+- `vendor.img`: copied `vendor/etc/audio_effects.xml` to
+  `vendor/etc/audio_effects_sec.xml` (`0644`, `u:object_r:vendor_configs_file:s0`)
+  so OneUI's `libeffectsconfig.so` stops aborting `audioserver` in
+  `AudioPolicyEffects`. Verified `vendor.samsung.hardware.health-service` and
+  `libcpx.so` remain intact with their SELinux labels.
+- `odm.img`:
+  - Added `mkdir /data/overlays/preferences 0775 system system` and
+    `mkdir /data/log/summary 0775 system log` under `on post-fs-data` in
+    `odm/etc/init/fingerprint-default.rc` so `com.samsung.android.themecenter`
+    no longer crashes on a clean boot.
+  - Added `(allow vold system_data_root_file (dir (ioctl)))` to
+    `odm/etc/selinux/odm_sepolicy.cil` to stop the minute-by-minute
+    `getUsedF2fsFileNode errno=13` denial.
+  - Added `(allow system_server su (fd (use)))` to debug-only
+    `New-Fixes/odm/etc/selinux/debug_adb_root.cil` so `cmd` and `dumpsys`
+    work under `adb root` without `translate fd failed`.
+  - Recompiled `odm/etc/selinux/precompiled_sepolicy` (`1945155` bytes) with
+    `/system/bin/secilc -M true -m -G -N -c 33`.
+- Repacked only `vendor.img`
+  (`5328f50292ed280ec4909be6796afbe186948ab63d003a7161190f3244a80566`,
+  `975290368` bytes) and `odm.img`
+  (`a846dac170941d73b76769df9d8007bf8b159e60f2f8e0b8c774d143ff847e4c`,
+  `946614272` bytes) to `/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/`.
+- Important for DSU testing: flash on a fresh, clean DSU userdata partition
+  so `vold` creates matching `de/0`, `ce/0`, and `spblob` keys instead of
+  leaving user 0 in `RUNNING_LOCKED`.
+
 ## Rebuilding
 
 ```powershell

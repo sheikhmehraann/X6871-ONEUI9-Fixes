@@ -3,5 +3,6 @@
 ; live logs and test fixes without rebooting back to stock.
 ; Omit --debug-adb for normal builds.
 (allow adbd su (process (dyntransition)))
+(allow system_server su (fd (use)))
 (typeattributeset mlstrustedsubject (su))
 (typepermissive su)
