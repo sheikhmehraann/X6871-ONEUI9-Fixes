@@ -1036,6 +1036,54 @@ dumped from the live Round 29 OneUI 9.0 boot (`Enforcing`,
   - **`ISehThermal`:** `sehtBinder.get() is null` (5x); requires wrapping
     `IThermal/default` with `AIBinder_setExtension()`.
 
+### 31. Live root root-cause proofs for SIM, battery, and `/data/log`, plus soft reboot verification (Round 31)
+
+No APKs, JARs, or images were modified in this round. All diagnostics were
+run live under `adb root` on OneUI 9.0 (`CP2A.260605.016.M076BXXS5CZK4`).
+
+#### SIM root cause proved live
+
+- Calling `service call android.hardware.radio.sim.IRadioSim/slot1 12 i32 8881`
+  and `.../slot2 12 i32 8882` directly after `mtkfusionrild` settled both
+  returned `error: 0` (`NO_ERROR`) in `RILJ` (`processResponse: Unexpected
+  response! serial: 8881, error: 0 [PHONE0]` and `serial: 8882, error: 0
+  [PHONE1]`).
+- `getIccCardStatusResponse` (`librilfusion.so+0xed090`) only fails when
+  `UiccController` fires during `vendor.ril-daemon-mtk` startup (before
+  `RfxRoot` is ready), which returns `RADIO_NOT_AVAILABLE` and leaves
+  `UiccController` stuck without retrying.
+- Restarting `com.android.phone` alone did not re-poll `GET_ICC_CARD_STATUS`,
+  and restarting `vendor.ril-daemon-mtk` re-triggered the same startup race.
+- Fix needed (HAL level, no APK patching): a minimal `IRadioSim/slot1` proxy
+  or helper that retries `getIccCardStatus()` / re-emits `simStatusChanged()`
+  after `RADIO_STATE_ON` settles.
+
+#### Battery and `/data/log` proofs
+
+- `IHealth/default` TX 12 (`getHealthInfo()`) returns exact live hardware
+  values: `level=81`, `voltage=4215 mV`, `temp=295` (29.5 C),
+  `current_now=457700 uA`, `charge_full=500000 uAh`,
+  `charge_counter=405000 uAh`, `status=2`, `health=2`, `technology=Li-ion`.
+  TX 4/5/6/7/9 also return valid values; TX 8/10/11 return `-7`
+  (`UNSUPPORTED_OPERATION`).
+- `/data/log` is labeled `u:object_r:mdlog_data_file:s0` (Stock MTK label)
+  while OneUI uses it for Android logs (`dumpstate`, `vold`, `ThemeCenter.log`,
+  `SF_Dump`, `battery_service`), explaining the `dumpstate` `posix_stat`
+  `SIGABRT` and `mdlog_data_file` denials.
+- `/data/overlays/preferences` exists cleanly as `drwxrwxr-x system system
+  u:object_r:system_data_file:s0`.
+
+#### Soft reboot verification
+
+- Executed `stop; sleep 2; start`:
+  - `sys.boot_completed=1`
+  - `getenforce=Enforcing`
+  - `vendor.samsung.hardware.hyper.ISehHyPer/default: found`
+  - `init.svc.imsd=running`
+  - `init.svc.perfmond=running`
+  - `init.svc.connsyslogger=running`
+  - `gsm.network.type=NR_SA,Unknown`
+
 ## Rebuilding
 
 ```powershell
