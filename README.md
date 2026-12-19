@@ -82,6 +82,14 @@ Round 7 fixed `audioserver` and all `selinux_android_setcontext` crashes, then h
 
 - `vendor/etc/hyper/{config_chipset.json,config_hyper_permission.json,config_vendor.json}`: copied from `SM-S948B` and switched `NPUMaxFreq` (`0x50001002`) in `config_chipset.json` from missing `/sys/class/npu_state/state_list` to static `"Values": ["0", "1", "2", "3", "4", "5"]`.
 
+## Round 9 Fixes (`NPUMaxFreq` Handler, `hal_power_default` `sys_nice`, `/data/log` Label)
+
+Round 8 `SDHMS` still got `null` from `ISehHyPer` because `HandlerSysfs::createHandlerObj` in `libSamsungHyper.so` requires non-empty `Handler` and `BoostPath` (popping them in Round 8 left `resourceHandler` null). `dumpstate -M -d -z` also aborted repeatedly with `Permission denied ["/data/log"]` because stock `vendor_file_contexts` mapped `/data/log(/.*)?` to `mdlog_data_file` instead of `dumplog_data_file`.
+
+- `vendor/etc/hyper/config_chipset.json`: kept `"Handler": "sysfs"`, `"BoostPath": "/dev/null"`, `"DefaultValue": "0"` alongside static `"Values": ["0", "1", "2", "3", "4", "5"]` on `NPUMaxFreq` (`0x50001002`).
+- `odm/etc/selinux/odm_sepolicy.cil`: allowed `hal_power_default` `capability sys_nice` for `hyper-default-sec.rc`.
+- `vendor/etc/selinux/vendor_file_contexts`: removed `/data/log(/.*)?` (`mdlog_data_file`) override so `/data/log` keeps `system_ext`'s `dumplog_data_file` label, and mirrored `health-service` and `hyper-service` exec labels.
+
 ## Rebuilding
 
 ```powershell

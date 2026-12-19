@@ -324,14 +324,22 @@ def main() -> int:
         )
     print("[health + hyper HAL] installed SM-S948B health & hyper HALs + libcpx.so")
 
-    # 9. Allow hal_health_default to find hal_thermal_service in odm_sepolicy.cil
+    # 9. Allow hal_health_default to find hal_thermal_service and hal_power_default
+    # sys_nice capability (for hyper-default-sec.rc) in odm_sepolicy.cil.
     odm_cil = sr / "odm/etc/selinux/odm_sepolicy.cil"
     if odm_cil.is_file():
         cil_text = read_text(odm_cil)
-        rule = "(allow hal_health_default hal_thermal_service (service_manager (find)))"
-        if rule not in cil_text:
-            write_text_atomic(odm_cil, cil_text.rstrip() + "\n" + rule + "\n")
-            print("[odm_sepolicy.cil] added hal_health_default -> hal_thermal_service find")
+        added = False
+        for rule in (
+            "(allow hal_health_default hal_thermal_service (service_manager (find)))",
+            "(allow hal_power_default self (capability (sys_nice)))",
+        ):
+            if rule not in cil_text:
+                cil_text = cil_text.rstrip() + "\n" + rule + "\n"
+                added = True
+        if added:
+            write_text_atomic(odm_cil, cil_text)
+            print("[odm_sepolicy.cil] updated hal_health_default / hal_power_default rules")
 
     # 10. Disable stock IFingerprint/default so SemFpBaseRequestClient does not
     # crash FingerprintHandler calling ISehFingerprint$Stub$Proxy.sehRequest().
@@ -447,12 +455,35 @@ def main() -> int:
             cc = json.loads(read_text(cc_path))
             for res in cc.get("Resources", []):
                 if res.get("Name") == "NPUMaxFreq" or res.get("ID") == "0x50001002":
-                    res.pop("Handler", None)
                     res.pop("FreqTablePath", None)
-                    res.pop("BoostPath", None)
+                    res["Handler"] = "sysfs"
+                    res["BoostPath"] = "/dev/null"
+                    res["DefaultValue"] = "0"
                     res["Values"] = ["0", "1", "2", "3", "4", "5"]
             write_text_atomic(cc_path, json.dumps(cc, indent=2) + "\n")
         print("[/vendor/etc/hyper] installed SM-S948B hyper configs with static NPUMaxFreq Values")
+
+    # 17. Remove /data/log(/.*)? from stock vendor_file_contexts so it does not
+    # override system_ext_file_contexts (dumplog_data_file) and crash dumpstate
+    # with Permission denied ["/data/log"]. Also mirror health/hyper exec labels.
+    runtime_vfc = sr / "vendor/etc/selinux/vendor_file_contexts"
+    if runtime_vfc.is_file():
+        rvfc_lines = [
+            l for l in read_text(runtime_vfc).splitlines()
+            if not l.strip().startswith("/data/log(/.*)?")
+        ]
+        write_text_atomic(runtime_vfc, "\n".join(rvfc_lines) + "\n")
+        ensure_config_line(
+            runtime_vfc,
+            r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.health-service u:object_r:hal_health_default_exec:s0",
+            r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.health-service",
+        )
+        ensure_config_line(
+            runtime_vfc,
+            r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.hyper-service u:object_r:hal_power_default_exec:s0",
+            r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.hyper-service",
+        )
+        print("[vendor_file_contexts] removed /data/log override and added health/hyper labels")
 
     print("APPLY_SNAP_DONE")
     return 0
