@@ -77,15 +77,16 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   `/vendor/bin/hw/vendor.samsung.hardware.health-service` and bumped
   `vendor/etc/vintf/manifest/android.hardware.health-service.example.xml` from
   `<version>4</version>` to `<version>5</version>`.
-- Round 4 showed `vendor.samsung.hardware.health-service` exited `1` because
-  stock's `/vendor/lib64/libc++.so` lacks `_ZNSt3__113__hash_memoryEPKvm`
-  (added in Android 17 / OneUI 9). Round 5 copies OneUI's `libc++.so` to
-  `/vendor/lib64/seh_health/libc++.so` (leaving stock `/vendor/lib64/libc++.so`
-  untouched) and adds
-  `setenv LD_LIBRARY_PATH /vendor/lib64/seh_health:/vendor/lib64` to
-  `android.hardware.health-service.example.rc`. Verified live on device:
-  `vendor.samsung.hardware.health-service` links cleanly and stays running
-  (`TEST_RC=124` under `timeout 2`).
+- Round 5 confirmed Android's `bionic` linker ignores `LD_LIBRARY_PATH` across
+  `init`'s `AT_SECURE` domain transition into `hal_health_default`, so
+  `vendor.health-default` still exited `1`.
+- Round 6 removes `/vendor/lib64/seh_health/` and `setenv LD_LIBRARY_PATH`,
+  copies OneUI's `libc++.so` to `/vendor/lib64/libcpx.so` (exact 9-byte length
+  match), and patches the single NUL-terminated `libc++.so` `DT_NEEDED` /
+  `DT_SONAME` string to `libcpx.so` in `vendor.samsung.hardware.health-service`,
+  its 4 NDK libs, and `libcpx.so`. Stock `/vendor/lib64/libc++.so` stays
+  untouched. Verified on the loop-mounted packed `vendor.img`: SELinux labels,
+  `DT_SONAME`/`DT_NEEDED`, and live exec (`ENV_RC=124` under `timeout 2`).
 
 ## Rebuilding
 

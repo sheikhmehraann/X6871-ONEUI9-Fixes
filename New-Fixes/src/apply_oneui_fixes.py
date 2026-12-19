@@ -226,41 +226,64 @@ def main() -> int:
         print("[health HAL] installed vendor.samsung.hardware.health-service + 4 NDK libs")
 
         # OneUI 9 (Android 17) health HAL requires std::__1::__hash_memory from
-        # OneUI's newer libc++.so. Keep stock /vendor/lib64/libc++.so untouched
-        # and place OneUI's libc++.so in a private dir loaded via LD_LIBRARY_PATH.
+        # OneUI's newer libc++.so. bionic ignores LD_LIBRARY_PATH across init's
+        # AT_SECURE domain transition into hal_health_default, so copy OneUI's
+        # libc++.so as /vendor/lib64/libcpx.so (same 9-byte length) and patch
+        # the single NUL-terminated DT_NEEDED/DT_SONAME string in the Samsung
+        # health binary and its 4 NDK libs. Stock /vendor/lib64/libc++.so stays
+        # untouched.
+        old_soname = b"\x00libc++.so\x00"
+        new_soname = b"\x00libcpx.so\x00"
+
+        def patch_libcpx(path: Path) -> int:
+            data = path.read_bytes()
+            cnt = data.count(old_soname)
+            if cnt:
+                tmp = path.with_suffix(path.suffix + ".tmp_ephs")
+                tmp.write_bytes(data.replace(old_soname, new_soname))
+                os.chmod(tmp, path.stat().st_mode & 0o7777)
+                os.replace(tmp, path)
+            return cnt
+
+        for rel, _, _, _ in health_files:
+            cnt = patch_libcpx(sr / "vendor" / rel)
+            print(f"[health HAL libcpx] {rel}: patched={cnt}")
+
+        # Remove Round 5 private seh_health dir if reusing staged tree
         seh_dir = sr / "vendor/lib64/seh_health"
-        seh_dir.mkdir(parents=True, exist_ok=True)
-        os.chmod(seh_dir, 0o755)
-        copy_unlink(pvr / "lib64/libc++.so", seh_dir / "libc++.so", 0o644)
+        if seh_dir.exists():
+            shutil.rmtree(seh_dir)
+
+        libcpx_dst = sr / "vendor/lib64/libcpx.so"
+        copy_unlink(pvr / "lib64/libc++.so", libcpx_dst, 0o644)
+        cnt = patch_libcpx(libcpx_dst)
         ensure_config_line(
             vfc,
-            r"/(vendor|system/vendor)/lib64/seh_health(/.*)? u:object_r:vendor_file:s0",
-            r"/(vendor|system/vendor)/lib64/seh_health(/.*)?",
+            r"/(vendor|system/vendor)/lib64/libcpx\.so u:object_r:vendor_file:s0",
+            r"/(vendor|system/vendor)/lib64/libcpx\.so",
         )
-        ensure_config_line(vfs, "vendor/lib64/seh_health 0 0 0755", "vendor/lib64/seh_health")
-        ensure_config_line(vfs, "vendor/lib64/seh_health/libc++.so 0 0 0644", "vendor/lib64/seh_health/libc++.so")
-        print("[health HAL] installed private /vendor/lib64/seh_health/libc++.so")
+        ensure_config_line(vfs, "vendor/lib64/libcpx.so 0 0 0644", "vendor/lib64/libcpx.so")
+        print(f"[health HAL libcpx] installed /vendor/lib64/libcpx.so (soname patched={cnt})")
 
         hrc = sr / "vendor/etc/init/android.hardware.health-service.example.rc"
         if hrc.is_file():
             old = read_text(hrc)
-            new = old.replace(
-                "/vendor/bin/hw/android.hardware.health-service.example",
-                "/vendor/bin/hw/vendor.samsung.hardware.health-service",
-            )
-            if "LD_LIBRARY_PATH /vendor/lib64/seh_health:/vendor/lib64" not in new:
-                lines = new.splitlines()
-                out = []
-                for line in lines:
-                    out.append(line)
-                    if line.startswith("service vendor.health-default "):
-                        out.append("    setenv LD_LIBRARY_PATH /vendor/lib64/seh_health:/vendor/lib64")
-                new = "\n".join(out) + "\n"
+            lines = []
+            for line in old.splitlines():
+                if "LD_LIBRARY_PATH" in line and "seh_health" in line:
+                    continue
+                lines.append(
+                    line.replace(
+                        "/vendor/bin/hw/android.hardware.health-service.example",
+                        "/vendor/bin/hw/vendor.samsung.hardware.health-service",
+                    )
+                )
+            new = "\n".join(lines) + "\n"
             if new != old:
                 write_text_atomic(hrc, new)
-                print("[health HAL rc] switched vendor.health-default to Samsung health service with private LD_LIBRARY_PATH")
+                print("[health HAL rc] switched vendor.health-default to Samsung health service (no LD_LIBRARY_PATH)")
             else:
-                print("[health HAL rc] already switched with private LD_LIBRARY_PATH")
+                print("[health HAL rc] already switched cleanly")
 
         hxml = sr / "vendor/etc/vintf/manifest/android.hardware.health-service.example.xml"
         if hxml.is_file():

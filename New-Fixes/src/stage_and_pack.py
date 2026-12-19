@@ -187,11 +187,12 @@ if has_part vendor; then
   DUP_CNT=$(grep -v '^[[:space:]]*#' "$MNT/etc/selinux/vendor_hwservice_contexts" | grep -v '^[[:space:]]*$' | awk '{print $1}' | sort | uniq -d | wc -l)
   echo "OK vendor_hwservice_contexts dups=$DUP_CNT"
   ls -la "$MNT/bin/hw/vendor.samsung.hardware.health-service" \
-         "$MNT/lib64/seh_health/libc++.so" \
+         "$MNT/lib64/libcpx.so" \
          "$MNT/lib64/android.hardware.health-V5-ndk.so" \
          "$MNT/lib64/vendor.samsung.hardware.health-V1-ndk.so" \
          "$MNT/lib64/vendor.samsung.hardware.thermal-V1-ndk.so" \
          "$MNT/lib64/android.hardware.thermal-V3-ndk.so"
+  readelf -d "$MNT/bin/hw/vendor.samsung.hardware.health-service" | grep libcpx
   grep -nE "health-service|LD_LIBRARY_PATH" "$MNT/etc/init/android.hardware.health-service.example.rc"
   grep -n "<version>" "$MNT/etc/vintf/manifest/android.hardware.health-service.example.xml"
   umount "$MNT"
