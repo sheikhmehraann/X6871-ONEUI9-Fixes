@@ -1,0 +1,55 @@
+# New-Fixes
+
+All fixes are applied to hardlink-staged copies of the clean DNA directories:
+
+- Base OneUI (untouched): `/data/DNA/DNA_X6871-ONEUI-Port-IMGS/{system,system_ext,product}`
+- Base Stock (untouched): `/data/DNA/DNA_X6871-Stock-IMGS/{vendor,odm}`
+- Staged output: `/data/DNA/DNA_ONEUI-Staged` and `/data/DNA/DNA_X6871-Stock-Staged`
+- Packed EROFS images: `/data/DNA/DNA_ONEUI-Out/{system,system_ext,product,vendor,odm}.img`
+
+## Applied Changes (Round 1 Minimal Boot)
+
+### 1. Property fixes
+
+`system/system/build.prop`:
+- `media.settings.xml=/odm/etc/media_profiles_V1_0.xml` (stock X6871 media profiles)
+- `dalvik.vm.heapsize=512m` (commented out in donor; matches stock)
+- `persist.sys.force_sw_gles=0` (use Mali G610 via `libMEOW`)
+- Added bring-up ADB-on-boot flags (when `--debug-adb` is passed):
+  - `ro.adb.secure=0`
+  - `ro.secure=0`
+  - `ro.debuggable=1`
+  - `persist.service.debuggable=1`
+  - `persist.service.adb.enable=1`
+  - `persist.sys.usb.config=adb`
+
+### 2. Cgroup v2 config
+
+- `system/system/etc/cgroups.json`: replaced OneUI's Cgroup v1 config
+  (`sfreezer`, `/dev/freezer`) with stock X6871's Cgroup v2 `memory` config.
+
+### 3. VINTF compatibility matrix
+
+- `system/system/etc/vintf/compatibility_matrix.device.xml`: marked all 182
+  `<hal format=...>` entries `optional="true"` so absent Samsung HALs do not
+  fail checks against stock MT6895 vendor.
+
+### 4. SELinux enforcing precompilation
+
+- Removed 2 duplicate entries from stock `vendor/etc/selinux/vendor_hwservice_contexts`:
+  - `vendor.mediatek.hardware.camera.lomoeffect::ILomoEffect` (line 22)
+  - `vendor.mediatek.hardware.camera.ccap::ICCAPControl` (line 26)
+- Emptied OneUI's conflicting `system_ext/etc/selinux/mapping/202504.cil` in
+  the staged tree and compiled `odm/etc/selinux/precompiled_sepolicy` with
+  `/system/bin/secilc -M true -m -G -N -c 33` plus matching `.sha256` stamps.
+- Debug-only (`--debug-adb`): includes `odm/etc/selinux/debug_adb_root.cil` so
+  `adb root` can transition `adbd` to permissive `su` for live debugging while
+  the rest of the system stays Enforcing.
+
+## Rebuilding
+
+```powershell
+python New-Fixes\src\stage_and_pack.py --debug-adb
+```
+
+Omit `--debug-adb` for a non-debug build.

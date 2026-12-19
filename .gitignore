@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+*.tmp_ephs
+_stage_and_pack.sh
