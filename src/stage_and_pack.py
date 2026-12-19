@@ -247,8 +247,9 @@ def main() -> int:
         env_parts.append("REUSE_STAGED=1")
     env_prefix = (" ".join(env_parts) + " ") if env_parts else ""
     print(f"=== Running on-device Snap-to-MTK OneUI stage, SELinux compile, EROFS pack & verify ({env_prefix.strip() or 'default'}) ===")
+    cmd_inner = f"{env_prefix}sh /data/local/tmp/snap_oneui_pack_work/stage_and_pack.sh"
     res = subprocess.run(
-        adb + ["shell", f"su -c '{env_prefix}sh /data/local/tmp/snap_oneui_pack_work/stage_and_pack.sh'"],
+        adb + ["shell", f'if [ "$(id -u)" = "0" ]; then {cmd_inner}; else su -c \'{cmd_inner}\'; fi'],
         text=True, encoding="utf-8", errors="replace", timeout=900,
     )
     return res.returncode

@@ -155,16 +155,16 @@ def main() -> int:
         write_text_atomic(cm, cm_new)
     print("[compatibility_matrix.device.xml] marked HAL entries optional=true")
 
-    # 4. Label /dev/socket/{napproxyd,imsd,perfmond,perfmon_send,vendor.bip_ap} in plat_file_contexts
+    # 4. Label /dev/socket/{napproxyd,imsd,perfmond,perfmon_send,vendor.bip_ap,ss_conn_daemon2,perfsdkserver} in plat_file_contexts
     plat_fc = pr / "system/system/etc/selinux/plat_file_contexts"
     if plat_fc.is_file():
-        for sock in ("napproxyd", "imsd", "perfmond", "perfmon_send", "vendor.bip_ap"):
+        for sock in ("napproxyd", "imsd", "perfmond", "perfmon_send", "vendor.bip_ap", "ss_conn_daemon2", "perfsdkserver"):
             ensure_config_line(
                 plat_fc,
                 f"/dev/socket/{sock}\tu:object_r:dnsproxyd_socket:s0",
                 f"/dev/socket/{sock}",
             )
-        print("[plat_file_contexts] labeled napproxyd/imsd/perfmond/perfmon_send/vendor.bip_ap")
+        print("[plat_file_contexts] labeled napproxyd/imsd/perfmond/perfmon_send/vendor.bip_ap/ss_conn_daemon2/perfsdkserver")
 
     # 5. Empty conflicting system_ext/etc/selinux/mapping/202504.cil
     map25 = pr / "system_ext/etc/selinux/mapping/202504.cil"
@@ -178,7 +178,10 @@ def main() -> int:
         vib_data = bytearray(vib_so.read_bytes())
         mov_w20_0 = bytes.fromhex("14008052")
         b_plus_44 = bytes.fromhex("11000014")
-        bases = [0x1A898, 0x1A974, 0x1AA50, 0x1AB2C, 0x1B1CC]
+        bases = [
+            0x1A528, 0x1A604, 0x1A6E0, 0x1A7BC,
+            0x1A898, 0x1A974, 0x1AA50, 0x1AB2C, 0x1B1CC,
+        ]
         patched = 0
         already = 0
         for b in bases:

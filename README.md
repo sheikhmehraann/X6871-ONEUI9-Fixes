@@ -40,6 +40,13 @@ First DSU boot reached bootanimation (`191s` uptime), then `zygote` exited 4 tim
 - `odm/etc/selinux/odm_sepolicy.cil`: added `(allow hal_health_default hal_thermal_service (service_manager (find)))`.
 - Note on DSU: `/data/gsi/dsu/dsu/*.img.0000` cannot be overwritten with `cp` because `init` mounts `dm-linear` from `fiemap` extents saved in `/metadata/gsi/dsu/` at DSU install time; always flash the packed images from `/storage/emulated/0/DNA/DNA_ONEUI-SNAP-Out/` via DSU.
 
+## Round 3 Fixes (`supportsHapticEngine()` `0x1a528` Crash & Extra Sockets)
+
+Round 2 DSU boot had working ADB and captured `snap_logcat.log` + `pmsg-ramoops-0`, showing `system_server` `SIGSEGV` at `libvibratorservice.so` (`AidlHalWrapper::supportsHapticEngine()+48`, `0x1a534`) because 4 `supports*` call sites (`0x1a528`, `0x1a604`, `0x1a6e0`, `0x1a7bc`) were before our earlier scan range.
+
+- `system/system/lib64/libvibratorservice.so`: added `0x1A528`, `0x1A604`, `0x1A6E0`, `0x1A7BC` (now `18/18` `getSehHal()` call sites guarded).
+- `system/system/etc/selinux/plat_file_contexts`: added `ss_conn_daemon2` and `perfsdkserver` (`dnsproxyd_socket`).
+
 ## Rebuilding
 
 ```powershell
