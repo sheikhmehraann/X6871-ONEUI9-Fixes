@@ -23,7 +23,6 @@ STOCK_BASE=/data/DNA/DNA_X6871-Stock-IMGS
 PORT_STAGE=/data/DNA/DNA_ONEUI-SNAP-Staged
 STOCK_STAGE=/data/DNA/DNA_X6871-Stock-SNAP-Staged
 OUT_DIR="${OUT_DIR:-/storage/emulated/0/DNA/DNA_ONEUI-SNAP-Out}"
-DSU_DIR="${DSU_DIR:-/data/gsi/dsu/dsu}"
 WORK=/data/local/tmp/snap_oneui_pack_work
 
 DNA_TOOLS=/data/data/com.dna.tools/files/tools
@@ -145,12 +144,6 @@ pack_one() {
     "$out_img" "$root/$part" >/dev/null
   if [ -x "$FSCK_EROFS" ]; then
     "$FSCK_EROFS" "$out_img" >/dev/null
-  fi
-  if [ -d "$DSU_DIR" ]; then
-    dsu_target="$DSU_DIR/${part}_gsi.img.0000"
-    cp -f "$out_img" "$dsu_target"
-    chmod 0600 "$dsu_target"
-    echo "Updated DSU image: $dsu_target"
   fi
   ls -la "$out_img"
 }

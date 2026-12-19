@@ -38,7 +38,7 @@ First DSU boot reached bootanimation (`191s` uptime), then `zygote` exited 4 tim
 - `system/system/lib64/libvibratorservice.so`: patched the remaining 9 `getSehHal()` call sites (`0x1aca0` `supports*` plus the 8 setter sites `0x1ada0`..`0x1b438`, 14/14 total).
 - `system/system/etc/selinux/plat_file_contexts`: added `imsd`, `perfmond`, `perfmon_send`, and `vendor.bip_ap` (`dnsproxyd_socket`) to stop socket bind denials.
 - `odm/etc/selinux/odm_sepolicy.cil`: added `(allow hal_health_default hal_thermal_service (service_manager (find)))`.
-- `src/stage_and_pack.py`: automatically copies each packed image into `/data/gsi/dsu/dsu/<part>_gsi.img.0000` (`0600`).
+- Note on DSU: `/data/gsi/dsu/dsu/*.img.0000` cannot be overwritten with `cp` because `init` mounts `dm-linear` from `fiemap` extents saved in `/metadata/gsi/dsu/` at DSU install time; always flash the packed images from `/storage/emulated/0/DNA/DNA_ONEUI-SNAP-Out/` via DSU.
 
 ## Rebuilding
 
