@@ -509,6 +509,112 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
     (`-9223372036854775808`) on `getProperty(1)` and `getProperty(3)`
     (and `getProperty(4)` in Round 20).
 
+### 22. Deep read-only log audit before next stock repack (Round 22)
+
+No device files, APKs, or images were modified in this round. Full logs were
+dumped from the live OneUI 9.0 boot (`Enforcing`, `CP2A.260605.016.M076BXXS5CZK4`,
+`logcat_all`: 53,213 lines, `logcat_crash`: 279 lines, `logcat_radio`: 3,611
+lines, `dmesg`: 21,608 lines, `events`: 973 lines) to queue HAL, init, and
+SELinux fixes for the next stock-side repack.
+
+#### Native crashes (crash buffer)
+
+- `android.hardware.nfc2-service.nxp_w` (5x `SIGABRT`,
+  `Check failed: status == STATUS_OK`): `vendor.nfc_hal_service` is already
+  `disabled` in `vendor/etc/init/nfc2-service-nxp.rc`, but is launched by
+  `vendor.tran_nfc_hal_launcher` in
+  `/vendor/etc/init/vendor.transsion.nfc-service.rc`.
+  Fix for next repack: mark `vendor.tran_nfc_hal_launcher` `disabled` in
+  `vendor` (and silence `insmod /vendor/lib/modules/tms_device_modules.ko` in
+  `vendor/etc/init/init.thn31.nfc.rc:15`).
+- `/system/bin/dumpstate` (1x `SIGABRT` in `removeOldFiles`): uncaught
+  `filesystem_error: in posix_stat ... Permission denied` on `/data/log/...`.
+  Fix for next repack: fix `/data/log` creation/labeling in `odm_sepolicy.cil`
+  and init.
+
+#### Java crashes and ANRs
+
+- `com.samsung.android.themecenter` (1x `IllegalStateException: openDatabase
+  must be called before calling this method`, plus 32x `SharedPreferencesImpl`
+  errors for `/data/overlays/preferences/`).
+  Root cause from `dmesg`: `mkdir /data/overlays/preferences 0775 system system`
+  in `/odm/etc/init/fingerprint-default.rc:11` fails during `post-fs-data`.
+  (Same for line 12: `mkdir /data/log/summary 0775 system log` fails with
+  `lstat() failed: Permission denied`.)
+- Zero ANRs in `events` buffer (`am_anr` empty). Zero `RescueParty` resets
+  (only `Factory reset disabled status: true`). Zero `Watchdog` timeouts.
+
+#### Init service crash loops and `dmesg` failures
+
+- `imsd` exited status 1 (5x in `dmesg`, triggers
+  `process with updatable components 'imsd' exited 4 times in 4 minutes`):
+  `Could not create socket 'imsd': Failed to bind socket 'imsd': Permission
+  denied`. Matches 5x `init -> socket_device (sock_file) {create}` denials.
+- `connsyslogger` exited status 1 (6x in `dmesg`): denied setting
+  `vendor.pullFWlog` (`u:object_r:vendor_default_prop:s0`).
+- `scs` exited status 255 (3x in `dmesg`).
+- 3 unexported property trigger parse failures in `dmesg`:
+  - `/vendor/etc/init/hw/init_conninfra.rc:39` (`persist.vendor.connsys.coredump.mode`)
+  - `/vendor/etc/init/hw/init.modem.rc:32` (`ro.tr_net.upload.mark.support`)
+  - `/vendor/etc/init/vendor.mediatek.hardware.mtkpower@1.0-init.rc:1366`
+    (`persist.tr_powerhal.lmode.model`)
+- `audioserver` (6x) and `bootanim` (3x) denied setting
+  `persist.audio.sales_code` and `persist.audio.isfmactive`
+  (`u:object_r:audio_prop:s0`).
+- Expected read-only `mkdir` errors on unused mountpoints (`/tranfs`,
+  `/storage/usbotg`, `/cache/*`, `/efs/*`).
+
+#### SELinux denials in `dmesg` (35 unique, 68 total)
+
+Top actionable denials for `odm_sepolicy.cil`:
+- `init_insmod_sh -> proc_cmdline (file) {read}` (11x)
+- `system_server -> system_data_file (file) {ioctl}` (7x)
+- `init -> socket_device (sock_file) {create}` (5x, blocks `imsd`)
+- `bluetooth -> mdlog_data_file (dir) {search}` (4x)
+- `init -> proc (file) {write}` (3x)
+- `ddexe -> ttyGS_device (chr_file) {read write}` (3x)
+- `perfmond -> proc_uptime (file) {read}` (3x)
+- `system_server -> efs_file (dir) {search}` (2x)
+- `system_server -> mdlog_data_file (dir) {read}` (2x)
+- `hal_health_default -> efs_file (dir) {search}` (1x)
+- `system_server -> sysfs_batteryinfo (file) {read}` (1x)
+- `platform_app -> exported_wifi_prop (file) {read}` (1x)
+- `mtk_hal_bluetooth -> efs_file (dir) {search}` (1x)
+- `vendor_init -> system_data_file (dir) {write}` (1x, blocks `mkdir /data/overlays/preferences`)
+- `vendor_init -> mdlog_data_file (dir) {search}` (1x)
+
+#### Top error spam in `logcat_all`
+
+- `SystemServiceRegistry` (726x): includes 30x `No service published for: dropbox`.
+- `vold-log` (322x, 300x `writeLogLine : log+fd fail` opening `/data/log/vold-dump_00: Permission denied`).
+- `ServiceManager` (281x).
+- `SQLiteDatabase` (248x) / `SQLiteLog` (58x).
+- `[SS]BattUtils` (245x): missing Samsung sysfs nodes (`support_functions`, `qr_code`, `battery_cycle`).
+- `LsLogSummary` (115x): `Failed to prepare dir : /data/log/summary/`.
+- `AppWidgetXmlUtil` (125x): missing `semMonotoneInfo` / `semColorfulInfo` attributes.
+- `system_server` (59x `No package ID 7f found for resource ID 0x7f080750`).
+- `KeyguardClockInteractor` (53x `No clock is available`).
+- `SharedPreferencesImpl` (48x, `/data/overlays/preferences/...`).
+- `ccci_fsd(1)` (55x), `AT_Distributor`/`ATD` (47x each), `connsyslogger` (45x), `TlcKM` (42x), `HYPER_NATIVE_INTF` (39x), `C2MtkVdec` (35x), `NetlinkUtils` (35x).
+
+#### Radio / SIM and Battery / Health status (still open, HAL-level)
+
+- `IHealth/default` responds directly over binder (level `87`, status `2`,
+  current/charge_counter readable), but
+  `BatteryService_BatteryPropertiesRegistrar.getProperty(1/3/4)` still returns
+  `LONG_MIN` (`-9223372036854775808`).
+- `vendor.samsung.hardware.health-service` still logs
+  `sehtBinder.get() is null` (no `ISehThermal/default` registered).
+- Stock MTK kernel exposes `charge_full` and `charge_full_design` as `500000`
+  (reported as `500 mAh` in `batterystats`). Donor RRO reports `Typical: 6000`.
+- `mtkfusionrild`: `GET_SLOT_STATUS` sees Jio USIM (`CARDSTATE_PRESENT`,
+  `iccid=89918600400111878214`) and `JIO 4G` LTE / `Jio True5G` NR SA register
+  `IN_SERVICE` after RIL restart, but `librilfusion.so`
+  `radioSim::getIccCardStatusResponse` (`0xed090`) hits `Invalid response`
+  (`RfxRoot` rejected `RFX_MSG_REQUEST_GET_SIM_STATUS(50503)` on slot 1 /
+  during restart), leaving `mSimState[0]=UNKNOWN` and `defaultSubId=-1`.
+  `SEM_RILJ` also logs `SEH_DATA for slot1 is disabled` (7x).
+
 ## Rebuilding
 
 ```powershell
