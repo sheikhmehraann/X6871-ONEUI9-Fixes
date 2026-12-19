@@ -195,6 +195,31 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   `precompiled_sepolicy` (`1945920` B), and Round 9 fingerprint disablement on
   the loop-mounted image.
 
+### 11. Port Samsung `service_manager` add rules from OneUI vendor policy (Round 11)
+
+- Round 10 fixed `vendor.wifi.dualconcurrent.interface` completely: OneUI 9
+  booted through `startOtherServices`, `boot_progress_ams_ready`,
+  `enableScreen:true`, `onBootComplete`, `LOCKED BOOT COMPLETED`,
+  `USER UNLOCKED`, and `com.android.phone`. `adbd` was also started
+  (`init: Shutdown service: adbd` on reboot).
+- The device rebooted because `RescueParty WARM_REBOOT by com.sec.sve`
+  triggered after `com.sec.sve` (`SecVideoEngineService`) crash-looped on
+  `java.lang.SecurityException: SELinux denied for service.` inside
+  `ServiceManager.addService()`.
+- `SveService` is labeled `u:object_r:Sve_service:s0` (part of
+  `system_app_service_type`), and OneUI placed the `service_manager (add)`
+  rules for `system_app` and `system_server` inside its own
+  `vendor_sepolicy.cil` (absent on stock X6871 vendor).
+- Added the `system_app_service_type` rule plus the Samsung `system_app` and
+  `system_server` `service_manager (add)` rules (stripped of `_202604`) into
+  staged `odm/etc/selinux/odm_sepolicy.cil`, keeping Round 10's
+  `wifi_log_prop` rule and `debug_adb_root.cil`.
+- Recompiled `odm/etc/selinux/precompiled_sepolicy` (`1945083` bytes) with
+  `/system/bin/secilc -M true -m -G -N -c 33` and repacked only `odm.img` to
+  `/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/odm.img`
+  (`82dd16e2a5613433e42dce0cf163472939f8d75bc0e9b396741c8af76a6ef121`,
+  `946614272` bytes).
+
 ## Rebuilding
 
 ```powershell
