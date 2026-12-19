@@ -76,6 +76,12 @@ Round 6 DSU reached `SYSTEM_USER_UNLOCK_MSG` and `AM_BOOT_PROGRESS ensureBootCom
 - `vendor/etc/passwd` & `vendor/etc/group`: copied from `SM-S948B` so all Samsung `5000..5999` `vendor_*` UIDs/GIDs resolve.
 - `vendor/etc/audio_effects_sec.xml`: copied from stock's `vendor/etc/audio_effects.xml` (`audio_effects_conf v2.0`).
 
+## Round 8 Fix (`SDHMS` `NPUStateMax` `0x50001002` `NullPointerException`)
+
+Round 7 fixed `audioserver` and all `selinux_android_setcontext` crashes, then hit `RescueParty WARM_REBOOT by com.sec.android.sdhms` because `SiopExpression` called `SemDvfsManager.getSupportedFrequency(0x50001002)` (`NPUStateMax`) and got `null` (`ISehHyPer/default` was missing `/vendor/etc/hyper/*.json`).
+
+- `vendor/etc/hyper/{config_chipset.json,config_hyper_permission.json,config_vendor.json}`: copied from `SM-S948B` and switched `NPUMaxFreq` (`0x50001002`) in `config_chipset.json` from missing `/sys/class/npu_state/state_list` to static `"Values": ["0", "1", "2", "3", "4", "5"]`.
+
 ## Rebuilding
 
 ```powershell

@@ -426,6 +426,34 @@ def main() -> int:
         ensure_config_line(vfs, "vendor/etc/audio_effects_sec.xml 0 0 0644", "vendor/etc/audio_effects_sec.xml")
         print("[audio_effects_sec.xml] copied from stock audio_effects.xml")
 
+    # 16. Install SM-S948B /vendor/etc/hyper/*.json and give NPUMaxFreq (0x50001002)
+    # static "Values" instead of missing Qualcomm /sys/class/npu_state/state_list
+    # so SDHMS SiopExpression does not NPE and trigger RescueParty WARM_REBOOT.
+    import json
+    hyper_dir_src = pvr / "etc/hyper"
+    hyper_dir_dst = sr / "vendor/etc/hyper"
+    if hyper_dir_src.is_dir():
+        hyper_dir_dst.mkdir(parents=True, exist_ok=True)
+        ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/hyper(/.*)? u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/hyper(/.*)?")
+        ensure_config_line(vfs, "vendor/etc/hyper 0 0 0755", "vendor/etc/hyper")
+        for jf in ("config_chipset.json", "config_hyper_permission.json", "config_vendor.json"):
+            src_j = hyper_dir_src / jf
+            dst_j = hyper_dir_dst / jf
+            if src_j.is_file():
+                copy_unlink(src_j, dst_j, 0o644)
+                ensure_config_line(vfs, f"vendor/etc/hyper/{jf} 0 0 0644", f"vendor/etc/hyper/{jf}")
+        cc_path = hyper_dir_dst / "config_chipset.json"
+        if cc_path.is_file():
+            cc = json.loads(read_text(cc_path))
+            for res in cc.get("Resources", []):
+                if res.get("Name") == "NPUMaxFreq" or res.get("ID") == "0x50001002":
+                    res.pop("Handler", None)
+                    res.pop("FreqTablePath", None)
+                    res.pop("BoostPath", None)
+                    res["Values"] = ["0", "1", "2", "3", "4", "5"]
+            write_text_atomic(cc_path, json.dumps(cc, indent=2) + "\n")
+        print("[/vendor/etc/hyper] installed SM-S948B hyper configs with static NPUMaxFreq Values")
+
     print("APPLY_SNAP_DONE")
     return 0
 
