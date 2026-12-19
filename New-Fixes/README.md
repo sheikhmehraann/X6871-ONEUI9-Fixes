@@ -359,6 +359,34 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   matching `de/0`, `ce/0`, and `spblob` keys instead of reusing stale `07:56`
   keys from Round 11 (which caused `State: RUNNING_LOCKED` / `FallbackHome`).
 
+### 17. Disable stock NFC feature XMLs in `odm.img` (Round 17)
+
+- Round 16 boot logs (`pm17.bin`, `524276` B) showed two exact crashes:
+  - `com.sec.android.app.SecSetupWizard` crash-looped `262` times with
+    `java.lang.NoClassDefFoundError: com.samsung.android.nfc.adapter.SamsungNfcAdapter`
+    inside `SetupWizardPreActionActivity.onCreate()`. The OneUI 9 donor
+    (`SM-M076B`) ships `com.android.nfcservices-non-nfc.capex` (no NFC), while
+    stock X6871's `odm.img` declared `android.hardware.nfc`,
+    `android.hardware.nfc.hce`, and `android.hardware.nfc.any`.
+  - `com.sec.android.sdhms` crashed `4` times with
+    `java.lang.IllegalArgumentException: Unknown authority com.samsung.android.scpm.policy`,
+    triggering `RescueParty WARM_REBOOT by com.sec.android.sdhms`.
+    `SCPMAgent.apk` is present in `/system/priv-app/SCPMAgent/` and provides
+    `com.samsung.android.scpm.policy`; it is hidden from `ContentResolver`
+    while user 0 is not unlocked yet.
+- `themecenter` `openDatabase` count in `pm17.bin` dropped to `0` (Round 15's
+  `post-fs-data` `mkdir` fix worked).
+- Emptied the 3 stock NFC XMLs in staged `odm` (breaking hardlinks first) so
+  `SecSetupWizard` sees no NFC hardware and stops calling `SamsungNfcAdapter`:
+  - `odm/etc/permissions/android.hardware.nfc.xml`
+  - `odm/etc/permissions/android.hardware.nfc.hce.xml`
+  - `odm/etc/vintf/manifest/nfc2-service-nxp.xml`
+- Repacked only `odm.img` to
+  `/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/odm.img`
+  (`8cc0cad1bceb5f2f589015e4c9379ac6dfa59724bfdd9cb030d8f658ed206ea6`,
+  `946610176` bytes). Verified all 3 XMLs and `precompiled_sepolicy`
+  (`1945155` B) on the loop-mounted image.
+
 ## Rebuilding
 
 ```powershell
