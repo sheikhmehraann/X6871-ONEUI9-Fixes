@@ -113,40 +113,6 @@ static int is_plain_usb(const char* s) {
 }
 
 static int s_latched_fast_mode = 0;
-static long long s_plug_start_ms = 0;
-
-static int is_fast_or_hv_charger(int* out_is_pd_apdo);
-
-static long long mono_ms(void) {
-    struct { long tv_sec; long tv_nsec; } ts = {0, 0};
-    if (syscall(113 /* SYS_clock_gettime */, 1 /* CLOCK_MONOTONIC */, &ts) == 0) {
-        return (long long)ts.tv_sec * 1000LL + (long long)(ts.tv_nsec / 1000000LL);
-    }
-    return 0;
-}
-
-static int is_plug_settling(void) {
-    char online_buf[32] = {0};
-    if (read_real_sysfs("/sys/class/power_supply/charger/online", online_buf, sizeof(online_buf)) <= 0 ||
-        parse_long_prefix(online_buf) != 1) {
-        s_plug_start_ms = 0;
-        s_latched_fast_mode = 0;
-        return 0;
-    }
-    long long now = mono_ms();
-    if (s_plug_start_ms == 0) {
-        s_plug_start_ms = now;
-    }
-    int is_apdo = 0;
-    int hv = is_fast_or_hv_charger(&is_apdo);
-    if (hv >= 2 && is_apdo) {
-        return 0;
-    }
-    if (now > 0 && s_plug_start_ms > 0 && (now - s_plug_start_ms) < 2200LL) {
-        return 1;
-    }
-    return 0;
-}
 
 static int is_fast_or_hv_charger(int* out_is_pd_apdo) {
     char online_buf[32] = {0};
@@ -221,18 +187,11 @@ static int is_fast_or_hv_charger(int* out_is_pd_apdo) {
 
 static int synth_value(const char* path, char* out, size_t cap) {
     if (!path) return 0;
-    if (ends_with(path, "/battery/status")) {
-        if (is_plug_settling()) {
-            snprintf(out, cap, "Discharging\n");
-            return 1;
-        }
-        return 0;
-    }
     if (ends_with(path, "/battery/online")) {
         char online_buf[32] = {0};
         char type_buf[64] = {0};
         if (read_real_sysfs("/sys/class/power_supply/charger/online", online_buf, sizeof(online_buf)) > 0 &&
-            parse_long_prefix(online_buf) == 1 && !is_plug_settling()) {
+            parse_long_prefix(online_buf) == 1) {
             int is_apdo = 0;
             int hv = is_fast_or_hv_charger(&is_apdo);
             if (hv >= 2 && is_apdo) {
