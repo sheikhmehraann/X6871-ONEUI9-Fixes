@@ -225,6 +225,22 @@ def main() -> int:
             ensure_config_line(vfs, f"vendor/{rel} 0 {gid} 0{mode:o}", f"vendor/{rel}")
         print("[health HAL] installed vendor.samsung.hardware.health-service + 4 NDK libs")
 
+        # OneUI 9 (Android 17) health HAL requires std::__1::__hash_memory from
+        # OneUI's newer libc++.so. Keep stock /vendor/lib64/libc++.so untouched
+        # and place OneUI's libc++.so in a private dir loaded via LD_LIBRARY_PATH.
+        seh_dir = sr / "vendor/lib64/seh_health"
+        seh_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(seh_dir, 0o755)
+        copy_unlink(pvr / "lib64/libc++.so", seh_dir / "libc++.so", 0o644)
+        ensure_config_line(
+            vfc,
+            r"/(vendor|system/vendor)/lib64/seh_health(/.*)? u:object_r:vendor_file:s0",
+            r"/(vendor|system/vendor)/lib64/seh_health(/.*)?",
+        )
+        ensure_config_line(vfs, "vendor/lib64/seh_health 0 0 0755", "vendor/lib64/seh_health")
+        ensure_config_line(vfs, "vendor/lib64/seh_health/libc++.so 0 0 0644", "vendor/lib64/seh_health/libc++.so")
+        print("[health HAL] installed private /vendor/lib64/seh_health/libc++.so")
+
         hrc = sr / "vendor/etc/init/android.hardware.health-service.example.rc"
         if hrc.is_file():
             old = read_text(hrc)
@@ -232,11 +248,19 @@ def main() -> int:
                 "/vendor/bin/hw/android.hardware.health-service.example",
                 "/vendor/bin/hw/vendor.samsung.hardware.health-service",
             )
+            if "LD_LIBRARY_PATH /vendor/lib64/seh_health:/vendor/lib64" not in new:
+                lines = new.splitlines()
+                out = []
+                for line in lines:
+                    out.append(line)
+                    if line.startswith("service vendor.health-default "):
+                        out.append("    setenv LD_LIBRARY_PATH /vendor/lib64/seh_health:/vendor/lib64")
+                new = "\n".join(out) + "\n"
             if new != old:
                 write_text_atomic(hrc, new)
-                print("[health HAL rc] switched vendor.health-default to Samsung health service")
+                print("[health HAL rc] switched vendor.health-default to Samsung health service with private LD_LIBRARY_PATH")
             else:
-                print("[health HAL rc] already switched")
+                print("[health HAL rc] already switched with private LD_LIBRARY_PATH")
 
         hxml = sr / "vendor/etc/vintf/manifest/android.hardware.health-service.example.xml"
         if hxml.is_file():

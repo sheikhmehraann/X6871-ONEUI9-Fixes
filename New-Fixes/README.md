@@ -77,6 +77,15 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   `/vendor/bin/hw/vendor.samsung.hardware.health-service` and bumped
   `vendor/etc/vintf/manifest/android.hardware.health-service.example.xml` from
   `<version>4</version>` to `<version>5</version>`.
+- Round 4 showed `vendor.samsung.hardware.health-service` exited `1` because
+  stock's `/vendor/lib64/libc++.so` lacks `_ZNSt3__113__hash_memoryEPKvm`
+  (added in Android 17 / OneUI 9). Round 5 copies OneUI's `libc++.so` to
+  `/vendor/lib64/seh_health/libc++.so` (leaving stock `/vendor/lib64/libc++.so`
+  untouched) and adds
+  `setenv LD_LIBRARY_PATH /vendor/lib64/seh_health:/vendor/lib64` to
+  `android.hardware.health-service.example.rc`. Verified live on device:
+  `vendor.samsung.hardware.health-service` links cleanly and stays running
+  (`TEST_RC=124` under `timeout 2`).
 
 ## Rebuilding
 
