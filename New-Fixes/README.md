@@ -292,6 +292,27 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
     reports `UsageStatsService: Failed to report event for locked user 0` and
     `Invalid resource ID 0x00000000`.
   - `dumpstate` aborts in `removeOldFiles` (benign crash-reporting cleanup).
+- Round 14 live follow-up (`adb unroot` -> `shell` verified `settings`, `pm`,
+  `am`, and `dumpsys` work; `u:r:su:s0` failed with `translate fd failed`
+  because `system_server` lacks `(allow system_server su (fd (use)))`):
+  - Marked `device_provisioned=1` and `user_setup_complete=1`, disabled both
+    `com.sec.android.app.SecSetupWizard` and `com.google.android.setupwizard`,
+    and sent `HOME`. Android landed on `com.android.settings/.FallbackHome`.
+  - `dumpsys user` and `dumpsys mount` confirmed why both Setup Wizard and Home
+    hang: user 0 is stuck in `State: RUNNING_LOCKED` (`CE unlocked users: []`,
+    `System unlocked users: []`), even though `cmd lock_settings verify`
+    succeeds (`Lock credential verified successfully`).
+  - `/data/misc_ce/0` still shows encrypted `fscrypt` ciphertext filenames
+    from `07:56` (Round 11's RescueParty boot), `/data/misc/vold/user_keys/ce/0/current`
+    is also from `07:56`, `/data/system/locksettings.db` is from `08:04`, and
+    `/data/system_de/0/spblob/` does not exist. Reinstalling onto a **fresh,
+    clean DSU userdata** fixes the mismatched CE key state.
+  - `dumpsys battery` reports real hardware readings (`92%`, `4336 mV`,
+    `24.1 C`, `274600 uA`, `status: 2`, `USB powered: true`). The
+    `PowerUI.ChargerCompatUI: showIncompatible` notice is from PC USB reporting
+    `charge_type:0, charger_type:0`.
+  - Minor `vold` denial logged every minute: `ioctlcmd=0xf520` on `/data`
+    (`getUsedF2fsFileNode -> errno=13 Permission denied`).
 
 ## Rebuilding
 
