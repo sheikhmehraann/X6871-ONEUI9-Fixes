@@ -1,0 +1,37 @@
+# X6871 OneUI 9.0 Snapdragon-to-MTK Port
+
+Porting Samsung Galaxy S26 Ultra (`SM-S948B`, `CP2A.260605.016.S948BXXS7BZL3`, Android 17 / SDK 37, `qssi_64`) onto Infinix GT 20 Pro (`X6871`, MT6895, GKI `6.12.38`).
+
+## DNA Layout
+- Port base (untouched): `/data/DNA/DNA_ONEUI-IMGS/{system,system_ext,product,vendor,odm}`
+- Stock base (untouched): `/data/DNA/DNA_X6871-Stock-IMGS/{vendor,odm}`
+- Staged trees: `/data/DNA/DNA_ONEUI-SNAP-Staged` and `/data/DNA/DNA_X6871-Stock-SNAP-Staged`
+- Packed output images: `/storage/emulated/0/DNA/DNA_ONEUI-SNAP-Out/{system,system_ext,product,vendor,odm}.img`
+
+## Round 1 Minimal Boot Diagnosis & Fixes
+
+### 1. Logo-and-off boot failure (`console-ramoops-0`)
+Booting the unmodified `DNA_ONEUI-IMGS` + `DNA_X6871-Stock-IMGS` images panicked `init` at `2.800s`:
+- `init: /system/bin/secilc: Failed to resolve typeattributeset statement at /system_ext/etc/selinux/mapping/202504.cil:393`
+- `secilc exited with status 254` -> `InitFatalReboot: signal 6` -> `Kernel panic - not syncing: Attempted to kill init!`
+
+### 2. Applied minimal-boot fixes (`src/apply_snap_oneui_fixes.py`)
+- `system/system/build.prop`:
+  - `dalvik.vm.heapsize=512m` (was `36m` in `qssi_64`)
+  - `media.settings.xml=/odm/etc/media_profiles_V1_0.xml` (matches stock)
+  - `persist.sys.force_sw_gles=0` (was `1`)
+  - ADB on boot (`--debug-adb`): `ro.adb.secure=0`, `ro.secure=0`, `ro.debuggable=1`, `persist.service.debuggable=1`, `persist.service.adb.enable=1`, `persist.sys.usb.config=adb`.
+- `system/system/etc/cgroups.json`: replaced OneUI's `sfreezer` Cgroup v1 config with stock's Cgroup v2 `memory` config.
+- `system/system/etc/vintf/compatibility_matrix.device.xml`: marked `<hal format=...>` entries `optional="true"`.
+- `system/system/etc/selinux/plat_file_contexts`: labeled `/dev/socket/napproxyd u:object_r:dnsproxyd_socket:s0` for `netd.rc`.
+- `system/system/lib64/libvibratorservice.so`: null-guarded the 5 `supports*` `getSehHal()` call sites (`0x1a898`, `0x1a974`, `0x1aa50`, `0x1ab2c`, `0x1b1cc`) so `system_server` does not dereference null when stock MTK vibrator HAL lacks `ISehVibrator`.
+- `system_ext/etc/selinux/mapping/202504.cil`: cleared to empty so `secilc` compiles cleanly.
+- `vendor/etc/selinux/vendor_hwservice_contexts`: removed the 2 duplicate `ILomoEffect` and `ICCAPControl` entries from stock.
+- `vendor`: installed `SM-S948B`'s `vendor.samsung.hardware.health-service` (`ISehHealth`) and `vendor.samsung.hardware.hyper-service` (`ISehHyPer/default`) with `libcpx.so` (`libc++.so` -> `libcpx.so` `DT_NEEDED`/`DT_SONAME` rewrite), init `.rc`s, `hyper-default-sec.xml`, and `vendor_service_contexts`.
+- `odm/etc/selinux/precompiled_sepolicy`: precompiled with `secilc -M true -m -G -N -c 33` plus matching `.sha256` stamps and `debug_adb_root.cil` (`--debug-adb`).
+
+## Rebuilding
+
+```powershell
+python src\stage_and_pack.py --debug-adb
+```

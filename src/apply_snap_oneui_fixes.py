@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""
+Minimal-boot patcher for Galaxy S26 Ultra (SM-S948B, OneUI 9.0 Snapdragon)
+onto Infinix GT 20 Pro (X6871, MT6895) staged DNA trees.
+"""
+import argparse
+import os
+import re
+import shutil
+from pathlib import Path
+
+
+def read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="surrogateescape")
+
+
+def write_text_atomic(path: Path, text: str) -> None:
+    tmp = path.with_name(path.name + ".tmp_ephs")
+    tmp.write_text(text, encoding="utf-8", errors="surrogateescape")
+    os.replace(tmp, path)
+
+
+def copy_unlink(src: Path, dst: Path, mode: int) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists() or dst.is_symlink():
+        dst.unlink()
+    shutil.copy2(src, dst)
+    os.chmod(dst, mode)
+
+
+def ensure_config_line(cfg: Path, line: str, match_prefix: str) -> None:
+    lines = read_text(cfg).splitlines()
+    for i, existing in enumerate(lines):
+        if existing.strip().startswith(match_prefix):
+            if existing == line:
+                return
+            lines[i] = line
+            write_text_atomic(cfg, "\n".join(lines) + "\n")
+            return
+    lines.append(line)
+    write_text_atomic(cfg, "\n".join(lines) + "\n")
+
+
+def patch_libcpx_needed(elf_path: Path) -> int:
+    data = elf_path.read_bytes()
+    old = b"\x00libc++.so\x00"
+    new = b"\x00libcpx.so\x00"
+    cnt = data.count(old)
+    if cnt:
+        tmp = elf_path.with_name(elf_path.name + ".tmp_ephs")
+        tmp.write_bytes(data.replace(old, new))
+        os.chmod(tmp, elf_path.stat().st_mode & 0o777)
+        os.replace(tmp, elf_path)
+    return cnt
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port-root", required=True, type=Path)
+    ap.add_argument("--stock-root", required=True, type=Path)
+    ap.add_argument("--port-vendor-root", required=True, type=Path)
+    ap.add_argument("--cgroups-json", required=True, type=Path)
+    ap.add_argument("--debug-adb", action="store_true")
+    args = ap.parse_args()
+
+    pr = args.port_root
+    sr = args.stock_root
+    pvr = args.port_vendor_root
+
+    # 1. system/system/build.prop fixes + bring-up ADB props
+    bp = pr / "system/system/build.prop"
+    bp_lines = read_text(bp).splitlines()
+    repls = {
+        "#media.settings.xml=": "media.settings.xml=/odm/etc/media_profiles_V1_0.xml",
+        "media.settings.xml=": "media.settings.xml=/odm/etc/media_profiles_V1_0.xml",
+        "dalvik.vm.heapsize=": "dalvik.vm.heapsize=512m",
+        "persist.sys.force_sw_gles=": "persist.sys.force_sw_gles=0",
+    }
+    adb_props = [
+        ("ro.adb.secure", "0"),
+        ("ro.secure", "0"),
+        ("ro.debuggable", "1"),
+        ("persist.service.debuggable", "1"),
+        ("persist.service.adb.enable", "1"),
+        ("persist.sys.usb.config", "adb"),
+    ]
+    out_bp = []
+    seen_adb = set()
+    for line in bp_lines:
+        replaced = False
+        for k, v in repls.items():
+            if line.startswith(k):
+                out_bp.append(v)
+                replaced = True
+                break
+        if replaced:
+            continue
+        if args.debug_adb:
+            matched_adb = False
+            for pk, pv in adb_props:
+                if line.startswith(pk + "="):
+                    out_bp.append(f"{pk}={pv}")
+                    seen_adb.add(pk)
+                    matched_adb = True
+                    break
+            if matched_adb:
+                continue
+        out_bp.append(line)
+    if args.debug_adb:
+        missing = [(pk, pv) for pk, pv in adb_props if pk not in seen_adb]
+        if missing:
+            out_bp.append("")
+            out_bp.append("# ADB on boot")
+            for pk, pv in missing:
+                out_bp.append(f"{pk}={pv}")
+    write_text_atomic(bp, "\n".join(out_bp) + "\n")
+    print("[build.prop] updated heapsize/media/gles" + (" + debug ADB" if args.debug_adb else ""))
+
+    # 2. Replace cgroups.json (remove sfreezer v1, use stock Cgroup v2)
+    cg_dst = pr / "system/system/etc/cgroups.json"
+    copy_unlink(args.cgroups_json, cg_dst, 0o644)
+    print("[cgroups.json] replaced with stock Cgroup v2 config")
+
+    # 3. Mark compatibility_matrix.device.xml entries optional="true"
+    cm = pr / "system/system/etc/vintf/compatibility_matrix.device.xml"
+    cm_text = read_text(cm)
+    cm_new = re.sub(
+        r'<hal format="([^"]+)"(?![^>]*optional=)',
+        r'<hal format="\1" optional="true"',
+        cm_text,
+    )
+    if cm_new != cm_text:
+        write_text_atomic(cm, cm_new)
+    print("[compatibility_matrix.device.xml] marked HAL entries optional=true")
+
+    # 4. Label /dev/socket/napproxyd in plat_file_contexts
+    plat_fc = pr / "system/system/etc/selinux/plat_file_contexts"
+    if plat_fc.is_file():
+        ensure_config_line(
+            plat_fc,
+            "/dev/socket/napproxyd\tu:object_r:dnsproxyd_socket:s0",
+            "/dev/socket/napproxyd",
+        )
+        print("[plat_file_contexts] labeled /dev/socket/napproxyd")
+
+    # 5. Empty conflicting system_ext/etc/selinux/mapping/202504.cil
+    map25 = pr / "system_ext/etc/selinux/mapping/202504.cil"
+    if map25.is_file() and map25.stat().st_size > 0:
+        write_text_atomic(map25, "")
+        print("[202504.cil] cleared conflicting system_ext mapping")
+
+    # 6. Patch libvibratorservice.so supports* getSehHal() null-deref calls
+    vib_so = pr / "system/system/lib64/libvibratorservice.so"
+    if vib_so.is_file():
+        vib_data = bytearray(vib_so.read_bytes())
+        mov_w20_0 = bytes.fromhex("14008052")
+        b_plus_44 = bytes.fromhex("11000014")
+        bases = [0x1A898, 0x1A974, 0x1AA50, 0x1AB2C, 0x1B1CC]
+        patched = 0
+        already = 0
+        for b in bases:
+            cur = bytes(vib_data[b : b + 8])
+            if cur == mov_w20_0 + b_plus_44:
+                already += 1
+                continue
+            pro = bytes(vib_data[b - 8 : b])
+            if pro not in (
+                bytes.fromhex("bfc31f38ff0b00f9"),
+                bytes.fromhex("bfc31fb8ff0b00f9"),
+            ):
+                raise ValueError(f"libvibratorservice.so prologue mismatch at 0x{b:x}: {pro.hex()}")
+            if bytes(vib_data[b + 0x48 : b + 0x4C]) != bytes.fromhex("7f0a00b9"):
+                raise ValueError(f"libvibratorservice.so tail mismatch at 0x{b:x}")
+            vib_data[b : b + 4] = mov_w20_0
+            vib_data[b + 4 : b + 8] = b_plus_44
+            patched += 1
+        if patched:
+            tmp = vib_so.with_name(vib_so.name + ".tmp_ephs")
+            tmp.write_bytes(vib_data)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, vib_so)
+        print(f"[libvibratorservice.so] patched={patched} already={already}")
+
+    # 7. Remove 2 duplicate lines in stock vendor_hwservice_contexts
+    vhw = sr / "vendor/etc/selinux/vendor_hwservice_contexts"
+    if vhw.is_file():
+        vhw_lines = read_text(vhw).splitlines()
+        seen_hw = set()
+        out_vhw = []
+        removed_hw = 0
+        for l in vhw_lines:
+            s = l.strip()
+            if s and not s.startswith("#"):
+                key = s.split()[0]
+                if key in seen_hw:
+                    removed_hw += 1
+                    continue
+                seen_hw.add(key)
+            out_vhw.append(l)
+        if removed_hw:
+            write_text_atomic(vhw, "\n".join(out_vhw) + "\n")
+        print(f"[vendor_hwservice_contexts] removed_dups={removed_hw}")
+
+    # 8. Install SM-S948B ISehHealth + ISehHyPer + libcpx.so into stock vendor
+    vfc = sr / "config/vendor_file_contexts"
+    vfs = sr / "config/vendor_fs_config"
+    libcpx_targets = []
+
+    health_files = [
+        ("bin/hw/vendor.samsung.hardware.health-service", 0o755, r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.health-service", "u:object_r:hal_health_default_exec:s0"),
+        ("lib64/vendor.samsung.hardware.health-V1-ndk.so", 0o644, r"/(vendor|system/vendor)/lib64/vendor\.samsung\.hardware\.health-V1-ndk\.so", "u:object_r:vendor_file:s0"),
+        ("lib64/vendor.samsung.hardware.thermal-V1-ndk.so", 0o644, r"/(vendor|system/vendor)/lib64/vendor\.samsung\.hardware\.thermal-V1-ndk\.so", "u:object_r:vendor_file:s0"),
+        ("lib64/android.hardware.thermal-V3-ndk.so", 0o644, r"/(vendor|system/vendor)/lib64/android\.hardware\.thermal-V3-ndk\.so", "u:object_r:vendor_file:s0"),
+    ]
+    for rel, mode, fc_pat, fc_ctx in health_files:
+        dst = sr / "vendor" / rel
+        copy_unlink(pvr / rel, dst, mode)
+        ensure_config_line(vfc, f"{fc_pat} {fc_ctx}", fc_pat)
+        gid = 2000 if mode == 0o755 else 0
+        ensure_config_line(vfs, f"vendor/{rel} 0 {gid} 0{mode:o}", f"vendor/{rel}")
+        libcpx_targets.append(dst)
+
+    hyper_files = [
+        ("bin/hw/vendor.samsung.hardware.hyper-service", 0o755, r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.hyper-service", "u:object_r:hal_power_default_exec:s0"),
+        ("lib64/libSamsungHyper.so", 0o644, r"/(vendor|system/vendor)/lib64/libSamsungHyper\.so", "u:object_r:vendor_file:s0"),
+        ("lib64/vendor.samsung.hardware.hyper-V2-ndk.so", 0o644, r"/(vendor|system/vendor)/lib64/vendor\.samsung\.hardware\.hyper-V2-ndk\.so", "u:object_r:vendor_file:s0"),
+    ]
+    for rel, mode, fc_pat, fc_ctx in hyper_files:
+        dst = sr / "vendor" / rel
+        copy_unlink(pvr / rel, dst, mode)
+        ensure_config_line(vfc, f"{fc_pat} {fc_ctx}", fc_pat)
+        gid = 2000 if mode == 0o755 else 0
+        ensure_config_line(vfs, f"vendor/{rel} 0 {gid} 0{mode:o}", f"vendor/{rel}")
+        libcpx_targets.append(dst)
+
+    libcpx_dst = sr / "vendor/lib64/libcpx.so"
+    copy_unlink(pvr / "lib64/libc++.so", libcpx_dst, 0o644)
+    ensure_config_line(vfc, r"/(vendor|system/vendor)/lib64/libcpx\.so u:object_r:vendor_file:s0", r"/(vendor|system/vendor)/lib64/libcpx\.so")
+    ensure_config_line(vfs, "vendor/lib64/libcpx.so 0 0 0644", "vendor/lib64/libcpx.so")
+    libcpx_targets.append(libcpx_dst)
+    for t in libcpx_targets:
+        patch_libcpx_needed(t)
+
+    # Switch health RC to Samsung health-service
+    hrc = sr / "vendor/etc/init/android.hardware.health-service.example.rc"
+    if hrc.is_file():
+        hrc_text = read_text(hrc).replace(
+            "/vendor/bin/hw/android.hardware.health-service.example",
+            "/vendor/bin/hw/vendor.samsung.hardware.health-service",
+        )
+        write_text_atomic(hrc, hrc_text)
+
+    # Install hyper RC + VINTF XML + vendor_service_contexts
+    hyper_rc_src = pvr / "etc/init/hyper-default-sec.rc"
+    hyper_xml_src = pvr / "etc/vintf/manifest/hyper-default-sec.xml"
+    copy_unlink(hyper_rc_src, sr / "vendor/etc/init/hyper-default-sec.rc", 0o644)
+    copy_unlink(hyper_xml_src, sr / "vendor/etc/vintf/manifest/hyper-default-sec.xml", 0o644)
+    ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/init/hyper-default-sec\.rc u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/init/hyper-default-sec\.rc")
+    ensure_config_line(vfs, "vendor/etc/init/hyper-default-sec.rc 0 0 0644", "vendor/etc/init/hyper-default-sec.rc")
+    ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/vintf/manifest/hyper-default-sec\.xml u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/vintf/manifest/hyper-default-sec\.xml")
+    ensure_config_line(vfs, "vendor/etc/vintf/manifest/hyper-default-sec.xml 0 0 0644", "vendor/etc/vintf/manifest/hyper-default-sec.xml")
+    vsc = sr / "vendor/etc/selinux/vendor_service_contexts"
+    if vsc.is_file():
+        ensure_config_line(
+            vsc,
+            "vendor.samsung.hardware.hyper.ISehHyPer/default\tu:object_r:hal_power_service:s0",
+            "vendor.samsung.hardware.hyper.ISehHyPer/default",
+        )
+    print("[health + hyper HAL] installed SM-S948B health & hyper HALs + libcpx.so")
+
+    print("APPLY_SNAP_DONE")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
