@@ -97,6 +97,12 @@ Round 9 confirmed `vendor.samsung.hardware.hyper-default` and `ISehHyPer/default
 - `vendor/etc/hyper/npu_state_list` & `config_chipset.json`: created `/vendor/etc/hyper/npu_state_list` (`0..5` per line) and pointed `NPUMaxFreq` (`0x50001002`) `"FreqTablePath"` to it (with `"Handler": "sysfs"`, `"BoostPath": "/dev/null"`, `"DefaultValue": "0"`).
 - `system/system/etc/init/hw/init.rc`: added `restorecon_recursive /data/log` under `on post-fs-data` so existing `userdata_gsi` `/data/log` relabels to `dumplog_data_file`.
 
+## Round 11 Fixes (`system_app` -> `ISehHyPer/default` & `dumplog_data_file` SELinux)
+
+In `SemDvfsManager.<init>`, apps with `isSystemUid == true` (such as `com.sec.android.sdhms`, running as `system_app`) use `SemDvfsManager$1` and `libhypervintf.so` to look up `vendor.samsung.hardware.hyper.ISehHyPer/default` directly instead of going through `CustomFrequencyManagerService` in `system_server`. Because `vendor_service_contexts` labels `ISehHyPer/default` as `hal_power_service` and `hal_power_client` only includes `dumpstate`, `statsd`, `surfaceflinger`, and `system_server`, `system_app` was denied access to `ISehHyPer/default`. `init` and `dumpstate` also lacked `dumplog_data_file` rules after `/data/log` relabeled.
+
+- `odm/etc/selinux/odm_sepolicy.cil`: allowed `system_app_202504` to `find` `hal_power_service` and binder-call `hal_power_default` (and `hal_power_default` `fifo_file write` / `process setsched`), and allowed `init_202504` and `dumpstate_202504` read/write/append/create on `dumplog_data_file`.
+
 ## Rebuilding
 
 ```powershell

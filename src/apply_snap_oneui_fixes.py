@@ -324,8 +324,9 @@ def main() -> int:
         )
     print("[health + hyper HAL] installed SM-S948B health & hyper HALs + libcpx.so")
 
-    # 9. Allow hal_health_default to find hal_thermal_service and hal_power_default
-    # sys_nice capability (for hyper-default-sec.rc) in odm_sepolicy.cil.
+    # 9. Allow hal_health_default -> hal_thermal_service, hal_power_default sys_nice,
+    # system_app -> hal_power_service/hal_power_default (for libhypervintf.so in SDHMS),
+    # and init/dumpstate -> dumplog_data_file (/data/log) in odm_sepolicy.cil.
     odm_cil = sr / "odm/etc/selinux/odm_sepolicy.cil"
     if odm_cil.is_file():
         cil_text = read_text(odm_cil)
@@ -333,13 +334,23 @@ def main() -> int:
         for rule in (
             "(allow hal_health_default hal_thermal_service (service_manager (find)))",
             "(allow hal_power_default self (capability (sys_nice)))",
+            "(allow system_app_202504 hal_power_service (service_manager (find)))",
+            "(allow system_app_202504 hal_power_default (binder (call transfer)))",
+            "(allow hal_power_default system_app_202504 (binder (transfer)))",
+            "(allow system_app_202504 hal_power_default (fd (use)))",
+            "(allow hal_power_default system_app_202504 (fifo_file (write)))",
+            "(allow hal_power_default system_app_202504 (process (setsched)))",
+            "(allow init_202504 dumplog_data_file (dir (ioctl read write getattr lock open watch watch_reads search add_name remove_name)))",
+            "(allow init_202504 dumplog_data_file (file (ioctl read write create getattr setattr lock append map unlink rename open watch watch_reads)))",
+            "(allow dumpstate_202504 dumplog_data_file (dir (ioctl read write getattr lock open watch watch_reads search add_name remove_name)))",
+            "(allow dumpstate_202504 dumplog_data_file (file (ioctl read write create getattr setattr lock append map unlink rename open watch watch_reads)))",
         ):
             if rule not in cil_text:
                 cil_text = cil_text.rstrip() + "\n" + rule + "\n"
                 added = True
         if added:
             write_text_atomic(odm_cil, cil_text)
-            print("[odm_sepolicy.cil] updated hal_health_default / hal_power_default rules")
+            print("[odm_sepolicy.cil] updated hal_health_default / hal_power_default / dumplog rules")
 
     # 10. Disable stock IFingerprint/default so SemFpBaseRequestClient does not
     # crash FingerprintHandler calling ISehFingerprint$Stub$Proxy.sehRequest().
