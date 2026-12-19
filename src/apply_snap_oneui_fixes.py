@@ -830,9 +830,9 @@ def main() -> int:
     write_text_atomic(db_rc, (
         "service x6871_display_bridge /system/bin/sh /system/bin/x6871_display_bridge.sh\n"
         "    class late_start\n"
-        "    user root\n"
-        "    group root system\n"
-        "    seclabel u:r:su:s0\n"
+        "    user shell\n"
+        "    group shell system\n"
+        "    seclabel u:r:shell:s0\n"
     ))
     os.chmod(db_rc, 0o644)
     pfc = pr / "system/system/etc/selinux/plat_file_contexts"

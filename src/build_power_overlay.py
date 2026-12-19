@@ -42,14 +42,14 @@ CONFIG_XML = """<?xml version="1.0" encoding="utf-8"?>
     <bool name="config_dynamic_automatic_brightness_available">false</bool>
     <bool name="config_nightDisplayAvailable">true</bool>
     <string name="config_displayLightSensorType">android.sensor.light</string>
-    <dimen name="config_screenBrightnessSettingMinimumFloat">0.0</dimen>
+    <dimen name="config_screenBrightnessSettingMinimumFloat">0.04</dimen>
     <dimen name="config_screenBrightnessSettingMaximumFloat">1.0</dimen>
     <dimen name="config_screenBrightnessSettingDefaultFloat">0.2</dimen>
-    <integer name="config_screenBrightnessSettingMinimum">0</integer>
+    <integer name="config_screenBrightnessSettingMinimum">10</integer>
     <integer name="config_screenBrightnessSettingMaximum">255</integer>
     <integer name="config_screenBrightnessSettingDefault">51</integer>
     <integer name="config_screenBrightnessExtendedMaximum">255</integer>
-    <integer name="config_screenBrightnessDoze">5</integer>
+    <integer name="config_screenBrightnessDoze">10</integer>
     <integer name="config_defaultPeakRefreshRate">120</integer>
     <integer name="config_defaultRefreshRate">60</integer>
     <integer-array name="config_availableColorModes">
@@ -59,7 +59,7 @@ CONFIG_XML = """<?xml version="1.0" encoding="utf-8"?>
         <item>3</item>
     </integer-array>
     <integer-array name="config_screenBrightnessBacklight">
-        <item>0</item>
+        <item>10</item>
         <item>255</item>
     </integer-array>
     <integer-array name="config_screenBrightnessNits">
@@ -89,7 +89,7 @@ CONFIG_XML = """<?xml version="1.0" encoding="utf-8"?>
         <item>5000</item>
     </integer-array>
     <integer-array name="config_autoBrightnessDisplayValuesNits">
-        <item>5</item>
+        <item>15</item>
         <item>35</item>
         <item>63</item>
         <item>91</item>

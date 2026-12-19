@@ -46,6 +46,10 @@ size_t strlen(const char* s) { return 0; }
 int __system_property_get(const char* n, char* v) { return 0; }
 int pthread_mutex_lock(void* m) { return 0; }
 int pthread_mutex_unlock(void* m) { return 0; }
+int pthread_create(void* t, const void* a, void* (*fn)(void*), void* arg) { return 0; }
+int pthread_detach(unsigned long t) { return 0; }
+unsigned int sleep(unsigned int s) { return 0; }
+int usleep(unsigned int u) { return 0; }
 """)
         libbinder_so = build_stub(tmp, "libbinder_ndk.so", """
 void* AIBinder_Class_define(const char* d, void* c, void* ds, void* t) { return 0; }

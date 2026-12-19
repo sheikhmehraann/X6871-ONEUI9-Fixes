@@ -30,6 +30,10 @@ int __system_property_get(const char* name, char* value);
 size_t strlen(const char* s);
 int pthread_mutex_lock(void* m);
 int pthread_mutex_unlock(void* m);
+int pthread_create(uint64_t* t, const void* attr, void* (*fn)(void*), void* arg);
+int pthread_detach(uint64_t t);
+unsigned int sleep(unsigned int seconds);
+int usleep(unsigned int usec);
 }
 
 static const char* kTag = "SEH_RADIO_SIM_HAL";
@@ -243,10 +247,36 @@ static void send_signal_level_info(SlotState* st, int32_t bar) {
         for (int i = 0; i < 7; i++) AParcel_writeInt32(in_p, bar);
         end_parcelable(in_p, pos);
         void* out_p = nullptr;
-        int32_t rc = AIBinder_transact(ind, TX_NET_SIGNAL_LEVEL_INFO_CHANGED, &in_p, &out_p, 0);
+        int32_t rc = AIBinder_transact(ind, TX_NET_SIGNAL_LEVEL_INFO_CHANGED, &in_p, &out_p, 1 /* FLAG_ONEWAY */);
         __android_log_print(4, kTag, "slot%d signalLevelInfoChanged(%d) -> rc=%d", st->slot_id + 1, bar, rc);
     }
     AIBinder_decStrong(ind);
+}
+
+static void* signal_bar_loop(void* arg) {
+    (void)arg;
+    int sent_fast[2] = {0, 0};
+    for (;;) {
+        bool any_fast = false;
+        for (int i = 0; i < 2; i++) {
+            if (g_slots[i].net_ind_binder && sent_fast[i] < 10) {
+                send_signal_level_info(&g_slots[i], 4);
+                sent_fast[i]++;
+                any_fast = true;
+            }
+        }
+        if (any_fast) {
+            usleep(100000); // 100ms for first 1s after setResponseFunctions
+        } else {
+            for (int i = 0; i < 2; i++) {
+                if (g_slots[i].net_ind_binder) {
+                    send_signal_level_info(&g_slots[i], 4);
+                }
+            }
+            sleep(5);
+        }
+    }
+    return nullptr;
 }
 
 static int32_t handle_net_transact(SlotState* st, uint32_t code, const void* in, void* out) {
@@ -274,7 +304,6 @@ static int32_t handle_net_transact(SlotState* st, uint32_t code, const void* in,
         st->net_ind_binder = ind;
         pthread_mutex_unlock(st->lock_words);
         AParcel_writeInt32(out, 0);
-        send_signal_level_info(st, 4);
         return 0;
     }
     AParcel_writeInt32(out, 0);
@@ -328,6 +357,11 @@ int main(void) {
     int32_t nr0 = AServiceManager_addService(nb0, "vendor.samsung.hardware.radio.network.ISehRadioNetwork/slot1");
     int32_t nr1 = AServiceManager_addService(nb1, "vendor.samsung.hardware.radio.network.ISehRadioNetwork/slot2");
     __android_log_print(4, kTag, "registered ISehRadioSim=%d,%d ISehRadioNetwork=%d,%d", r0, r1, nr0, nr1);
+
+    uint64_t tid = 0;
+    if (pthread_create(&tid, nullptr, signal_bar_loop, nullptr) == 0) {
+        pthread_detach(tid);
+    }
 
     ABinderProcess_joinThreadPool();
     return 0;

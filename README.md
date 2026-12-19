@@ -251,3 +251,16 @@ python src\stage_and_pack.py --debug-adb
 
 5. **SIM 2 (`src/seh_radio_sim_hal.cpp`, `src/apply_snap_oneui_fixes.py`)**:
    - Set distinct slot 2 `iccid` in `seh_radio_sim_hal.cpp` and `nfc.product.support.esim=0` + `ro.telephony.sim_slots.count=2` in `vendor/build.prop` / `odm/etc/build.prop` (pending `vendor.img` repack; live `radio` logs showed `RadioConfig` mapping logical slot 1 to physical slot 2 eSIM while `mtkfusionrild` reported `CARDSTATE_ABSENT` on `physicalSlotIndex=1`).
+
+## Round 22 (Fix no-display minimum backlight, Enforcing display_bridge transition, and ISehRadioNetwork signal bars)
+
+1. **No display after boot (`src/build_power_overlay.py`)**:
+   - `dumpsys display` (`BrightnessEvent`) showed `DisplayPowerController[0]` dropping to `brt=0.0(0.0%), nits=5.0, lux=0.0` 13 seconds after boot because `autoBrightness=true` by default on OneUI and `config_screenBrightnessBacklight` started at `0` (`lcd-backlight/brightness = 0`, panel backlight off).
+   - Raised `config_screenBrightnessSettingMinimumFloat` to `0.04`, `config_screenBrightnessSettingMinimum` to `10`, `config_screenBrightnessDoze` to `10`, `config_screenBrightnessBacklight` to `[10, 255]`, and `config_autoBrightnessDisplayValuesNits[0]` to `15`.
+
+2. **`x6871_display_bridge.rc` Enforcing SELinux (`src/apply_snap_oneui_fixes.py`)**:
+   - Kernel `dmesg` showed `avc: denied { transition } for comm="init" path="/system/bin/sh" scontext=u:r:init:s0 tcontext=u:r:su:s0`.
+   - Switched `x6871_display_bridge.rc` to `user shell`, `group shell system`, `seclabel u:r:shell:s0`, which is permitted by `plat_sepolicy.cil` (`allow init shell (process (transition))`).
+
+3. **Status bar signal bars (`src/seh_radio_sim_hal.cpp`, `src/build_seh_radio_sim_hal.py`)**:
+   - Fixed `send_signal_level_info()` to use `FLAG_ONEWAY` (`1`) for `ISehRadioNetworkIndication.signalLevelInfoChanged` (tx `14`) and added a background `signal_bar_loop` (`100 ms` initial burst for `1s`, then every `5s`) so `SignalStrengthController` (`SSCtr-0`) receives `SignalBarInfo(4)` before `SIGNAL_STRENGTH` settles (`10528` bytes, verified `rc=0` and `SSCtr-0 : EVENT_SIGNAL_LEVEL_INFO_CHANGED - SignalBarInfo{ cdmaLevel=4 ... lteLevel=4 nrLevel=4 }`).
