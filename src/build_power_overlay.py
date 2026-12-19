@@ -65,6 +65,10 @@ CONFIG_XML = """<?xml version="1.0" encoding="utf-8"?>
         <item>5</item>
         <item>550</item>
     </integer-array>
+    <integer-array name="config_screenBrightnessNitsPrivacy">
+        <item>5</item>
+        <item>550</item>
+    </integer-array>
     <integer-array name="config_autoBrightnessLevels">
         <item>6</item>
         <item>18</item>
