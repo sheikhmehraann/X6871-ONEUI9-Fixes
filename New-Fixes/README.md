@@ -990,6 +990,52 @@ were patched.
     Round 29 rules inside `odm.img`.
   - Not yet booted on DSU.
 
+### 30. Deep read-only log audit after flashing Round 29 (Round 30)
+
+No device files, APKs, or images were modified in this round. Full logs were
+dumped from the live Round 29 OneUI 9.0 boot (`Enforcing`,
+`CP2A.260605.016.M076BXXS5CZK4`, `sys.boot_completed=1`,
+`gsm.network.type=NR_SA,Unknown`, `uptime 1 min`, `logcat_all`: 83,119 lines,
+`logcat_crash`: 104 lines, `logcat_radio`: 5,188 lines, `dmesg`: 22,418 lines).
+
+#### Verified wins from Round 29
+
+- `vendor.hardware.trantp-service` `vndbinder_device` `SIGABRT` crash loop:
+  dropped from 4x to 0x (`tran_tp_binder` denials: 0 hits).
+- `hal_power_default`, `deviceauthen`, `paytrigger`, `boot_dram_info_prop`,
+  and `consyslog_data_file` denials: all 0 hits.
+- Running cleanly on boot: `vendor.samsung.hardware.hyper-default`
+  (`ISehHyPer/default: found`), `connsyslogger`, `perfmond`, and `imsd`.
+- `HYPER_NATIVE_INTF` and `HyPerHalVersion` errors: 0 hits.
+- `LsLogSummary` dropped out of the top-20 error tags.
+- Crash buffer back down to 23 KB (104 lines). Zero ANRs, zero
+  `RescueParty` resets, zero `Watchdog` timeouts.
+- `Jio True5G` (`NR_SA`) registered automatically on boot.
+
+#### Only remaining issues (queued for next Stock + Zig `0.14.0` pass)
+
+- Crashes (2 total across entire boot):
+  - `/system/bin/dumpstate` (1x `SIGABRT` in `removeOldFiles`, `posix_stat:
+    Permission denied` on `/data/log/...`).
+  - `com.samsung.android.themecenter` (1x `IllegalStateException:
+    openDatabase must be called before calling this method`).
+- Small non-`su` `dmesg` denials (43 unique, 77 total including `su` debug
+  rules):
+  - `system_server -> mdlog_data_file` (`file ioctl` 2x, `dir remove_name` 2x)
+  - `radio -> configfs (dir) {search}` (2x)
+  - `rpmbservice -> vendor_tr_teeos_prop (file) {read}` (1x)
+  - `heatmap_default -> sysfs (dir) {read}` (1x) and `mdlog_data_file (dir)
+    {search}` (1x)
+- 3 core HAL-level items (no APK patching):
+  - **SIM (`mSimState[0]=UNKNOWN`, `defaultSubId=-1`):** `RfxRoot` rejected
+    `RFX_MSG_REQUEST_GET_SIM_STATUS(50503)` -> 5x `getIccCardStatusResponse:
+    Invalid response`, 2x `Error getting ICC status`, 17x `SEH_DATA` disabled.
+  - **Battery (`0%` in status bar, charging error):**
+    `BatteryPropertiesRegistrar.getProperty(1/3/4)` returns `LONG_MIN` (8x),
+    `showIncompatible` (2x), `param offset: -1` (2x).
+  - **`ISehThermal`:** `sehtBinder.get() is null` (5x); requires wrapping
+    `IThermal/default` with `AIBinder_setExtension()`.
+
 ## Rebuilding
 
 ```powershell
