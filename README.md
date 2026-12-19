@@ -109,6 +109,19 @@ Round 11 passed `NPUStateMax` (`j5.q4.w`) and cleared all `dumpstate` and `init`
 
 - `vendor/etc/hyper/{config_vendor.json,config_chipset.json,gpu_freq_table,ddr_freq_table}`: mapped `CPULittle*` (`policy0`), `CPUBig*`/`CPUMaxFreq`/`CPUMinFreq`/`OverLimit` (`policy4`), `CPUPrime*` (`policy7`), `GPUMaxFreq`/`GPUMinFreq` (Mali-G610 OPP table `950..350` MHz), and `DDRMaxFreq`/`DDRMinFreq`/`DDRMinFreqLow` (`mtk-dvfsrc-devfreq` `6400..800` MHz) to `Handler: "sysfs"`, `BoostPath: "/dev/null"`, and valid `FreqTablePath` tables.
 
+## Round 13 Fixes (Health Sysfs Shim, `vold` Netlink Spin, `sys.tile.lazy_booted`, `HandlerQC`)
+
+Round 12 booted OneUI 9.0 Settings (`SM-S948B/DS`, `com.sec.android.sdhms` alive with zero `SDHMS` crashes) and stayed up with live ADB. Live logs and screenshots showed:
+- `"Not charging. The connected charger is incompatible..."` and `0%` status bar battery pill because MT6895 lacks Samsung `battery/online` (`4`/`3`/`1`), `charge_type`, `charge_full=5000000`, and `charge_counter` in uAh.
+- `vold` `FsHandlerThread` spinning at 98% CPU and filling 410 MB of `logcat` with `rc:13` (`EACCES`) on `netlink_socket` `create`.
+- `com.android.systemui` crashing once on `failed to set system property "sys.tile.lazy_booted" to "true"`.
+- `HYPER-HAL` logging `[HandlerQC.cpp] Perf lock functions is Null` for remaining `"Handler": "qc"` entries.
+
+Fixes applied in `vendor.img` and `odm.img`:
+- `vendor/lib64/libseh_health_shim.so` & `vendor/etc/init/android.hardware.health-service.example.rc`: compiled `libseh_health_shim.so` (from `src/build_health_shim.py` via Zig `0.14.0` `aarch64`) and loaded it with `setenv LD_PRELOAD /vendor/lib64/libseh_health_shim.so` to translate MTK `power_supply` sysfs nodes to Samsung `healthd` expectations.
+- `vendor/etc/hyper/{config_vendor.json,config_chipset.json}`: switched remaining `"Handler": "qc"` resources to `"Handler": "sysfs"` with `"BoostPath": "/dev/null"`.
+- `odm/etc/selinux/odm_sepolicy.cil`: allowed `vold_202504` `self:netlink_socket` permissions and allowed `platform_app_202504`, `system_app_202504`, and `vold_202504` to set `system_prop`.
+
 ## Rebuilding
 
 ```powershell

@@ -297,14 +297,32 @@ def main() -> int:
     for t in libcpx_targets:
         patch_libcpx_needed(t)
 
-    # Switch health RC to Samsung health-service
+    # Switch health RC to Samsung health-service + LD_PRELOAD libseh_health_shim.so
     hrc = sr / "vendor/etc/init/android.hardware.health-service.example.rc"
     if hrc.is_file():
         hrc_text = read_text(hrc).replace(
             "/vendor/bin/hw/android.hardware.health-service.example",
             "/vendor/bin/hw/vendor.samsung.hardware.health-service",
         )
+        if "LD_PRELOAD /vendor/lib64/libseh_health_shim.so" not in hrc_text:
+            lines_hrc = []
+            for line in hrc_text.splitlines():
+                lines_hrc.append(line)
+                if "/vendor/bin/hw/vendor.samsung.hardware.health-service" in line:
+                    lines_hrc.append("    setenv LD_PRELOAD /vendor/lib64/libseh_health_shim.so")
+            hrc_text = "\n".join(lines_hrc) + "\n"
         write_text_atomic(hrc, hrc_text)
+    if (sr / "vendor/lib64/libseh_health_shim.so").is_file():
+        ensure_config_line(
+            vfc,
+            r"/(vendor|system/vendor)/lib64/libseh_health_shim\.so u:object_r:vendor_file:s0",
+            r"/(vendor|system/vendor)/lib64/libseh_health_shim\.so",
+        )
+        ensure_config_line(
+            vfs,
+            "vendor/lib64/libseh_health_shim.so 0 0 0644",
+            "vendor/lib64/libseh_health_shim.so",
+        )
 
     # Install hyper RC + VINTF XML + vendor_service_contexts
     hyper_rc_src = pvr / "etc/init/hyper-default-sec.rc"
@@ -344,6 +362,10 @@ def main() -> int:
             "(allow init_202504 dumplog_data_file (file (ioctl read write create getattr setattr lock append map unlink rename open watch watch_reads)))",
             "(allow dumpstate_202504 dumplog_data_file (dir (ioctl read write getattr lock open watch watch_reads search add_name remove_name)))",
             "(allow dumpstate_202504 dumplog_data_file (file (ioctl read write create getattr setattr lock append map unlink rename open watch watch_reads)))",
+            "(allow vold_202504 self (netlink_socket (create bind connect listen accept read write getattr setattr lock append getopt setopt shutdown)))",
+            "(allow platform_app_202504 system_prop (property_service (set)))",
+            "(allow system_app_202504 system_prop (property_service (set)))",
+            "(allow vold_202504 system_prop (property_service (set)))",
         ):
             if rule not in cil_text:
                 cil_text = cil_text.rstrip() + "\n" + rule + "\n"
@@ -510,6 +532,11 @@ def main() -> int:
                         res["BoostPath"] = "/dev/null"
                         res["DefaultValue"] = dv
                     res["FreqTablePath"] = ftp
+                elif res.get("Handler") == "qc":
+                    res["Handler"] = "sysfs"
+                    res["BoostPath"] = "/dev/null"
+                    if not res.get("DefaultValue"):
+                        res["DefaultValue"] = "0"
             write_text_atomic(jp, json.dumps(jd, indent=2) + "\n")
         print("[/vendor/etc/hyper] installed SM-S948B hyper configs with MT6895 CPU/GPU/DDR/NPU tables")
 
@@ -533,7 +560,12 @@ def main() -> int:
             r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.hyper-service u:object_r:hal_power_default_exec:s0",
             r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.hyper-service",
         )
-        print("[vendor_file_contexts] removed /data/log override and added health/hyper labels")
+        ensure_config_line(
+            runtime_vfc,
+            r"/(vendor|system/vendor)/lib64/libseh_health_shim\.so u:object_r:vendor_file:s0",
+            r"/(vendor|system/vendor)/lib64/libseh_health_shim\.so",
+        )
+        print("[vendor_file_contexts] removed /data/log override and added health/hyper/shim labels")
 
     print("APPLY_SNAP_DONE")
     return 0
