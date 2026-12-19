@@ -104,6 +104,25 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   leaving stock `/vendor/bin/hw/android.hardware.vibrator-service.mediatek`
   intact for real hardware haptics.
 
+### 8. Round 7 boot check and `system.img` repack verification
+
+- The `pmsg-ramoops` capture from the `07:30 UTC` boot still crashed at the
+  exact same PC (`0x1ac30`, `supportsHapticEngine()+64`).
+- Inspecting `/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/system.img`
+  showed SHA-256 `a1ed3fc531bfbcb7ace06ac3664be25af7cd6f04ddbd6af3ca3522e731fd6a41`
+  (the unpatched Round 3 image from `06:00`, with original
+  `libvibratorservice.so` SHA-256 `fae2f87c...`), even though the staged tree
+  at `/data/DNA/DNA_ONEUI-Staged/system/system/lib64/libvibratorservice.so`
+  already had the Round 7 patch (`63c5633c...`).
+- `vendor.img` (Round 6) worked on that boot: `StartBatteryService` and
+  `startCoreServices` passed on every `system_server` restart.
+- Repacked `system.img` from the staged tree via a temporary file and `mv`,
+  ran `fsck.erofs`, and loop-mount verified all 8 patched offsets
+  (`1400805211000014`), SELinux label (`u:object_r:system_lib_file:s0`),
+  properties, cgroup config, VINTF matrix (`182/182` optional), and `napproxyd`
+  entries. Final output matches Round 7 checksum
+  `eb34c496498f8f96f1715f3a99b409cd28f6de125ce8920e62a1e1d5bd2f0f5c`.
+
 ## Rebuilding
 
 ```powershell
