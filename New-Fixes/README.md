@@ -447,6 +447,33 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   - `com.samsung.android.themecenter` still logs `openDatabase` early on boot
     (`2` crashes) before user 0 unlocks; harmless once unlocked.
 
+### 20. Live SIM / RIL diagnosis (Round 20)
+
+- Live `radio` buffer (`10,218` lines) showed `mtkfusionrild` already read the
+  Jio USIM (`vendor.gsm.ril.fulluicctype=USIM`, `mccmnc=405860`,
+  `preiccid_0=8991860`) and registered on Jio True5G NR (`nr_arfcn=634080`,
+  `ssRsrp=-103 dBm`, `ssSinr=7 dB`).
+- `RILJ` linked cleanly to all standard stock AIDL radio HALs (`RADIO 2.0`,
+  `DATA/MESSAGING/MODEM/NETWORK/SIM/VOICE 2.3`, `IRadioConfig 2.3`). `SEM_RILJ`
+  disabled the 4 missing Samsung extensions (`SEH_NETWORK`, `SEH_DATA`,
+  `SEH_SIM`, `SEH_MESSAGING`).
+- At cold boot, `mtkfusionrild` fired `SIM_STATUS_CHANGED_IND` at `14:28:29.3`,
+  7 seconds before `com.android.phone` linked (`14:28:36.169`), so
+  `UiccController` never called `GET_SLOT_STATUS` or `GET_SIM_STATUS`.
+- Live test (`stop vendor.ril-daemon-mtk; sleep 2; start vendor.ril-daemon-mtk`
+  while `com.android.phone` is running, zero APK patching):
+  - `GET_SLOT_STATUS` succeeded (`CARDSTATE_PRESENT`,
+    `iccid=89918600400111878214`, `logicalSlotIndex=0`).
+  - `ServiceStateTracker` moved from `OUT_OF_SERVICE` to `IN_SERVICE` on both
+    voice and data: `NR_SA` (`rat=20`), `BAND_78`, `mCellBandwidths=[100000]`,
+    `IsVoiceCallAvailable=true`, `mOperatorAlphaLongRaw=Jio True5G`,
+    `gsm.network.type=NR_SA`.
+  - Remaining gap: `mtkfusionrild`'s `RfxRoot` rejected
+    `RFX_MSG_REQUEST_GET_SIM_STATUS(50503)` (`getIccCardStatusResponse: Invalid response`
+    -> `CommandException: RADIO_NOT_AVAILABLE`) during the restart transition,
+    and `UiccController` did not retry after `RADIO_STATE_ON`, leaving
+    `mSimState[0]=UNKNOWN`.
+
 ## Rebuilding
 
 ```powershell
