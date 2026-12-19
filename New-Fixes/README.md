@@ -664,6 +664,105 @@ Applied on Stock ROM (`X6871-16.3.0.155SP22(IN009PF001AZ)`) and persisted in
   - Custom `IRadioSim/slot1` proxy to retry `GET_SIM_STATUS` after
     `RADIO_STATE_ON` (fixes `mSimState[0]=UNKNOWN`).
 
+### 24. Deep read-only log audit after flashing Round 23 (Round 24)
+
+No device files, APKs, or images were modified in this round. Full logs were
+dumped from the live Round 23 OneUI 9.0 boot (`Enforcing`,
+`CP2A.260605.016.M076BXXS5CZK4`, `sys.boot_completed=1`, `uptime 3 min`,
+`logcat_all`: 167,690 lines, `logcat_crash`: 104 lines, `logcat_radio`: 8,008
+lines, `dmesg`: 22,713 lines, `events`: 5,128 lines).
+
+#### Verified wins from Round 23
+
+- `android.hardware.nfc2-service.nxp_w` `SIGABRT`: dropped from 5x to 0x.
+- `imsd` exit 1 crash loop: dropped from 5x to 0x (`init.svc.imsd=running`).
+- `/data/overlays/preferences` (`drwxrwxr-x system system`) and
+  `/data/log/summary` (`drwxrwxr-x system log`) are now created cleanly at
+  boot with 0 `dmesg` errors.
+- Vendor `.rc` `ParseTriggers()` errors: dropped from 3x to 0x.
+- `tms_device_modules.ko` `insmod` error: dropped from 1x to 0x.
+- `audioserver`/`bootanim` `audio_prop` denials: dropped from 9x to 0x.
+- `init_insmod_sh proc_cmdline` denials: dropped from 11x to 0x.
+- `hal_health_default efs_file` and `system_server sysfs_batteryinfo` denials:
+  dropped to 0x.
+- Total crash buffer shrunk from 64 KB (Round 22) to 23 KB. Zero ANRs, zero
+  `RescueParty` resets, zero `Watchdog` timeouts.
+
+#### Remaining crashes (crash buffer)
+
+- Native (1x): `/system/bin/dumpstate` `SIGABRT` in `removeOldFiles`
+  (`posix_stat: Permission denied` on `/data/log/...`).
+- Java (1x): `com.samsung.android.themecenter` `IllegalStateException:
+  openDatabase must be called before calling this method`.
+
+#### Remaining init service exits and SELinux denials (`dmesg`: 53 unique, 255 total)
+
+- `perfmond` exited status 0 (30x) and `init -> socket_device (sock_file)
+  {create}` (38x): missing `plat_file_contexts` labels for
+  `/dev/socket/perfmond`, `/dev/socket/perfmon_send`, and
+  `/dev/socket/vendor.bip_ap`.
+- `connsyslogger` exited status 1 (31x): denied
+  `connsyslogger -> consyslog_data_file (dir) {search}` (31x) and
+  `connsyslogger -> sysfs_boot_info (file) {read}` (9x).
+- `scs` exited status 255 (3x) and `SMD-daemon` exited status 255 (2x).
+- Other top actionable denials for `odm_sepolicy.cil`:
+  - `system_server -> system_data_file (file) {ioctl}` (38x)
+  - `system_app -> at_distributor (unix_stream_socket) {connectto}` (22x)
+  - `priv_app -> system_data_file (dir) {read}` (4x)
+  - `platform_app_36 -> sec_data_file (dir) {search}` (4x)
+  - `system_app -> cgroup (dir) {search}` (3x)
+  - `init -> property_data_file (file) {ioctl}` (3x)
+  - `hal_health_default -> sysfs_tran_auto_test (dir) {search}` (2x)
+  - `hal_health_default -> block_device (dir) {search}` (2x)
+  - `hal_health_default -> boot_status_prop (file) {read}` (1x)
+  - `system_app -> system_data_file (dir) {read}` (2x),
+    `sysfs_devices_block (dir) {search}` (2x), `efs_file (dir) {search}` (2x)
+  - `system_server -> mdlog_data_file (dir) {write}` (1x)
+  - `mtk_hal_pq -> hal_graphics_composer_server_tmpfs (file) {read write}` (1x)
+
+#### Top error spam in `logcat_all`
+
+- `system_server`: 4,109x `setState is called with an earlier timestamp`, 91x
+  `No package ID 7f found for resource ID`.
+- `HYPER_NATIVE_INTF`: 241x `HyPerHalVersion is not Exist`, 189x
+  `HyPerHalVersion is NULL`.
+- `vold-log`: 300x `writeLogLine : log+fd fail` (`/data/log/vold-dump_00`).
+- `[SS]BattUtils`: 302x (missing Samsung sysfs nodes).
+- `connsyslogger`: 270x; `RILClient`: 138x `Connect_RILD_Internal: Connection refused`;
+  `thermal_core`: 78x missing `mtk-master-charger` thermal zone;
+  `KeyguardClockInteractor`: 81x `No clock is available`.
+
+#### Deep root cause: battery `0%` in status bar and charging error
+
+- `dumpsys battery` reports real hardware values (`level: 83`, `status: 2`,
+  `health: 2`, `USB powered: true`, `voltage: 4191`, `temperature: 283`,
+  `current now: 73800`, `charge counter: 415000`).
+- `BatteryService_BatteryPropertiesRegistrar` returns `LONG_MIN`
+  (`-9223372036854775808`) on 16/16 calls: `id:4` (10x,
+  `BATTERY_PROPERTY_CAPACITY`), `id:1` (4x), `id:3` (2x). Any UI reading
+  `BatteryManager.getIntProperty(4)` gets `0`.
+- `PowerUI.ChargingAnimationUI` logged `notifyIndicatorPluggedIn: level=1`
+  right after `ChargingAnimationCtrl` saw `level=83`.
+- Charging error popup is `PowerUI.ChargerCompatUI: showIncompatible` on PC
+  USB (`charge_type:0, charger_type:0, online:0`).
+- `sehhealth-service` logs `sehtBinder.get() is null` (27x) and
+  `/dev/block/paramcan not open` (`param offset: -1, enable: 0`, 2x).
+
+#### Deep root cause: SIM not working
+
+- `GET_SLOT_STATUS` reads the Jio USIM (`CARDSTATE_PRESENT`,
+  `iccid=89918600400111878214`) and `gsm.network.type=LTE,Unknown`.
+- `RfxRoot` rejected `RFX_MSG_REQUEST_GET_SIM_STATUS(50503)`, causing 5x
+  `RILC: getIccCardStatusResponse: Invalid response` and 2x
+  `UiccController: Error getting ICC status ... RADIO_NOT_AVAILABLE`.
+- `GsmCdmaPhone` falls back to `CARDSTATE_ABSENT`, leaving
+  `mSimState[0]=UNKNOWN`, `ICCID: ""` in `isub`, and `defaultSubId=-1`.
+- `SEM_RILJ` logs 75x `SEH_DATA for slot1 is disabled [PHONE0]` and 93x
+  `serviceProxy == null [PHONE0]`, driving 75x
+  `ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGE_FAIL` broadcasts.
+- `RILClient` logs 138x `Connect_RILD_Internal: Connection refused` (Samsung
+  RILD socket missing on MTK).
+
 ## Rebuilding
 
 ```powershell
