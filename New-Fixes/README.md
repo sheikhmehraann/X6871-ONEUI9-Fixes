@@ -497,6 +497,17 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
     standalone RRO overlay for Settings' `Typical: 6000` -> `5000 mAh` label.
   - Disable `vendor.tran_nfc_hal_launcher` in `vendor` to silence the NFC
     HAL `SIGABRT`.
+- Live verification after flashing Round 21 `odm.img`:
+  - `Enforcing`, `sys.boot_completed=1`.
+  - Automatic boot-order restart brought `JIO 4G` LTE Band 40 `IN_SERVICE`
+    without manual commands (`mVoiceRegState=0(IN_SERVICE)`,
+    `mDataRegState=0(IN_SERVICE)`, `mOperatorAlphaLongRaw=JIO 4G`,
+    `rRplmn=405860`, `IsVoiceCallAvailable=true`, `gsm.network.type=LTE,Unknown`).
+  - `dumpsys battery` reports real values (`level: 86`, `4241 mV`, `28.5 C`,
+    `status: 2`, `USB powered: true`), while
+    `BatteryService_BatteryPropertiesRegistrar` still logs `LONG_MIN`
+    (`-9223372036854775808`) on `getProperty(1)` and `getProperty(3)`
+    (and `getProperty(4)` in Round 20).
 
 ## Rebuilding
 
