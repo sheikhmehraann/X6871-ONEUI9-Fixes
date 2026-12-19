@@ -244,6 +244,28 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   with no matching `vold` or `installd` SELinux denial in `cr12.bin`. Recommend
   installing onto a clean DSU userdata partition on the next test.
 
+### 13. Fix `persist.sys.usb.config` override in `product/etc/build.prop` (Round 13)
+
+- Round 12 booted cleanly to `bootcomplete` and Setup Wizard with zero
+  `system_server` crashes, zero `RescueParty` reboots, zero
+  `UserDataPreparer` errors, and no `hal_health_default` -> `IThermal/default`
+  denials in `cr13.bin`. Only two minor SELinux denials remained in the boot
+  log (`bluetooth` -> `ISehVaultKeeper`, `init` -> `power_off_reset_reason.txt`).
+- Found why USB ADB never enumerated despite `ro.debuggable=1`,
+  `ro.adb.secure=0`, and `persist.sys.usb.config=adb` in `system/build.prop`:
+  line 144 of `product/etc/build.prop` overrode it with
+  `persist.sys.usb.config=sec_charging`, which stock `init.mt6895.usb.rc` does
+  not configure.
+- Changed line 144 of staged `product/etc/build.prop` (breaking the hardlink
+  first) to `persist.sys.usb.config=adb` and repacked only `product.img` to
+  `/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/product.img`
+  (`ff0582cedd5a84d8eca417024d146f01d410d498942b32923c70ba192ca37a6f`,
+  `1573928960` bytes).
+- Once ADB comes up on Setup Wizard, `com.samsung.android.themecenter`
+  (`IllegalStateException: openDatabase must be called before calling this method`),
+  the Setup Wizard loading hang, and the charging dialog can be inspected and
+  fixed live with `adb root`.
+
 ## Rebuilding
 
 ```powershell
