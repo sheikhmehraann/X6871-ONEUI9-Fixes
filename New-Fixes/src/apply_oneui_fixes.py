@@ -155,23 +155,35 @@ def main() -> int:
         write_text_atomic(bad_map, "")
         print(f"[selinux mapping] emptied conflicting {bad_map}")
 
-    # Samsung Knox NPA adds `socket napproxyd stream 0660 root inet` to netd.rc
-    # without a matching SELinux label, causing init to deny socket creation and
-    # netd to exit 1 (which kills zygote via onrestart).
+    # OneUI's netd calls NapProxyListener::startListener() which requires the
+    # napproxyd control socket from init (exits 1 without it and kills zygote).
+    # Keep socket napproxyd enabled in netd.rc and label it dnsproxyd_socket in
+    # plat_file_contexts so init can create it under SELinux Enforcing.
     netd_rc = pr / "system/system/etc/init/netd.rc"
     if netd_rc.is_file():
         lines = read_text(netd_rc).splitlines()
         out = []
         hits = 0
         for line in lines:
-            if line.strip() == "socket napproxyd stream 0660 root inet":
-                out.append("    # disabled for X6871: socket napproxyd stream 0660 root inet")
+            if line.strip() == "# disabled for X6871: socket napproxyd stream 0660 root inet":
+                out.append("    socket napproxyd stream 0660 root inet")
                 hits += 1
             else:
                 out.append(line)
         if hits:
             write_text_atomic(netd_rc, "\n".join(out) + "\n")
-        print(f"[netd.rc] commented napproxyd={hits}")
+        print(f"[netd.rc] restored napproxyd={hits}")
+
+    plat_fc = pr / "system/system/etc/selinux/plat_file_contexts"
+    if plat_fc.is_file():
+        text = read_text(plat_fc)
+        entry = "/dev/socket/napproxyd\tu:object_r:dnsproxyd_socket:s0"
+        if not any(l.strip().startswith("/dev/socket/napproxyd") for l in text.splitlines()):
+            sep = "" if (not text or text.endswith("\n")) else "\n"
+            write_text_atomic(plat_fc, text + sep + entry + "\n")
+            print("[plat_file_contexts] added /dev/socket/napproxyd")
+        else:
+            print("[plat_file_contexts] /dev/socket/napproxyd already present")
 
     print("APPLY_DONE")
     return 0

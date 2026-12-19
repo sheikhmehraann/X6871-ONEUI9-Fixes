@@ -22,7 +22,7 @@ PORT_BASE=/data/DNA/DNA_X6871-ONEUI-Port-IMGS
 STOCK_BASE=/data/DNA/DNA_X6871-Stock-IMGS
 PORT_STAGE=/data/DNA/DNA_ONEUI-Staged
 STOCK_STAGE=/data/DNA/DNA_X6871-Stock-Staged
-OUT_DIR=/data/DNA/DNA_ONEUI-Out
+OUT_DIR="${OUT_DIR:-/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS}"
 WORK=/data/local/tmp/oneui_pack_work
 
 DNA_TOOLS=/data/data/com.dna.tools/files/tools
@@ -170,6 +170,7 @@ if has_part system; then
   TOT_CNT=$(grep -c '<hal format=' "$MNT/system/etc/vintf/compatibility_matrix.device.xml")
   echo "OK vintf compat optional=$OPT_CNT/$TOT_CNT"
   grep -n "napproxyd" "$MNT/system/etc/init/netd.rc"
+  grep -n "napproxyd" "$MNT/system/etc/selinux/plat_file_contexts"
   umount "$MNT"
 fi
 
@@ -197,7 +198,7 @@ echo "=== PACKED SIZES & SHA-256 ==="
 $PY - <<'PYEOF'
 import hashlib, os
 from pathlib import Path
-out = Path("/data/DNA/DNA_ONEUI-Out")
+out = Path(os.environ.get("OUT_DIR", "/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS"))
 parts = os.environ.get("ONLY_PARTS", "system system_ext product vendor odm").split()
 total = 0
 for p in parts:

@@ -46,12 +46,15 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   `adb root` can transition `adbd` to permissive `su` for live debugging while
   the rest of the system stays Enforcing.
 
-### 5. `netd.rc` Knox NPA socket (Round 2)
+### 5. `netd` `napproxyd` socket SELinux label (Round 3)
 
-- `system/system/etc/init/netd.rc`: commented out
-  `socket napproxyd stream 0660 root inet`. On Round 1 DSU boot, `init` was
-  denied `{ create }` on `socket_device:s0` for `napproxyd`, causing `netd` to
-  exit with status `1` and kill `zygote` via `onrestart`.
+- `system/system/etc/init/netd.rc`: keeps `socket napproxyd stream 0660 root inet`
+  enabled (Round 2 commented it out, which still caused `netd` to exit `1`
+  because OneUI's `netd` binary calls `NapProxyListener::startListener()` and
+  requires the control socket from `init`).
+- `system/system/etc/selinux/plat_file_contexts`: added
+  `/dev/socket/napproxyd	u:object_r:dnsproxyd_socket:s0` so `init` can create
+  the socket cleanly under SELinux Enforcing.
 
 ## Rebuilding
 
