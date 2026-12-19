@@ -135,6 +135,15 @@ Fixes applied in `system.img` and `vendor.img`:
 - `vendor/etc/hyper/gpu_freq_table`: added `578` MHz (plus `1050` and `160` MHz) alongside MT6895 Mali-G610 OPPs (`1050, 950, 880, 800, 610, 578, 430, 350, 160`).
 - `system/system/build.prop` & `system/system/etc/init/hw/init.rc`: set `ro.sf.lcd_density=480` and added `exec_background - system system -- /system/bin/wm density 480` under `on property:sys.boot_completed=1`.
 
+## Round 15 Fixes (`hal_health_default` `execute_no_trans`)
+
+Round 14 hung on the boot animation because `vendor.health-default` (`/vendor/bin/hw/health_launcher`) exited with status `127`:
+- `avc: denied { execute_no_trans } for comm="health_launcher" path="/vendor/bin/hw/vendor.samsung.hardware.health-service" scontext=u:r:hal_health_default:s0 tcontext=u:object_r:hal_health_default_exec:s0 tclass=file permissive=0`
+- Running `/vendor/bin/hw/health_launcher` live on DSU immediately registered `android.hardware.health.IHealth/default`, completed boot (`sys.boot_completed=1`), confirmed `Override density: 480` (`ro.sf.lcd_density=480`), `dumpsys battery` (`level: 58`, `Max charging current: 500000`, `Max charging voltage: 5000000`, `Charge counter: 2900000`), zero `SSRM Warning`s, and zero remaining `avc: denied` entries.
+
+Fixes applied in `odm.img`:
+- `odm/etc/selinux/odm_sepolicy.cil`: added `(allow hal_health_default hal_health_default_exec (file (execute execute_no_trans)))`.
+
 ## Rebuilding
 
 ```powershell

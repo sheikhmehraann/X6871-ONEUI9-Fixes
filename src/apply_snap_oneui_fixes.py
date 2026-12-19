@@ -362,6 +362,7 @@ def main() -> int:
         cil_text = read_text(odm_cil)
         added = False
         for rule in (
+            "(allow hal_health_default hal_health_default_exec (file (execute execute_no_trans)))",
             "(allow hal_health_default hal_thermal_service (service_manager (find)))",
             "(allow hal_power_default self (capability (sys_nice)))",
             "(allow system_app_202504 hal_power_service (service_manager (find)))",
