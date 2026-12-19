@@ -1186,6 +1186,30 @@ sepolicy` + soft reboot (`stop; sleep 2; start`).
   - Live verified on PC USB in `dmesg`:
     `healthd: battery l=81 v=4238 t=19.5 h=2 st=2 c=292900 fc=5000000 cc=1053 o=4 ca=284400 ct=2 hv=0 chg=u`
     (`hv=0`, `o=4`, `ct=2`, `fc=5000000`) and zero `avc: denied` in `dmesg` tail.
+- **Unplugged `online=1` (`SEC_BATTERY_CABLE_NONE`) and `current_max` / `voltage_max` added**:
+  - `BatteryStateRepository` in `SystemUI` treats `online=0` as
+    `isIncompatibleCharger=true` (`PowerUI.ChargerCompatUI: showIncompatible`
+    observed on physical unplug). Updated `libseh_health_shim.so` (`27368` B)
+    to return `1` (`SEC_BATTERY_CABLE_NONE`) when unplugged, plus
+    `/current_max` (`4500000` / `2000000` / `500000` / `0` uA) and
+    `/voltage_max` (`10000000` / `9000000` / `5000000` / `0` uV) synthesis for
+    45W/HV/AC/USB detection.
+  - Patched live SELinux policy via `ksud sepolicy patch` for
+    `hal_health_default` -> `sysfs_tc_charger_file` (`read open getattr`) and
+    `system_suspend` -> `sysfs` (`read open getattr`), eliminating all
+    `avc: denied` entries in `dmesg` tail.
+  - Verified `ui_unplugged2.png`: status bar shows `82` with
+    `mIsIncompatibleCharging=false`.
+- **Fixed 45W/HV dropping to `Slow charging` after a few seconds (`libseh_health_shim.so`, `29176` B)**:
+  - `BattActionChangedLogBuffer` showed `17:20:33` (`ac:true`, `online:11`,
+    `charge_type:1`, `hvc:true`) dropping 7s later at `17:20:40` to
+    `ac:true`, `online:4`, `charge_type:2` (`Slow charging`), `hvc:false`.
+  - Root cause: `strstr(type_buf, "USB")` matched `USB_DCP` / `USB_PD` /
+    `USB_CDP` as plain `USB`. Replaced with `is_plain_usb()` exact `"USB"`
+    check and added `USB_PD` / `pe5` / `PD` / `ibat >= 3A` detection for
+    `online=19` (`PDIC_APDO`, `4500000` uA / `10000000` uV) and
+    `USB_DCP`/`USB_CDP` for `online=11` (`HV_TA`, `charge_type=Fast`,
+    `hv_charger_status=1`).
 - **Next step (requires Stock boot to repack `vendor.img`, `product.img`, `odm.img`)**:
   - Bake `libseh_health_shim.so` + `health_launcher`,
     `X6871OneUI9PowerOverlay.apk`, `vendor.samsung.hardware.radio.sim-service`
