@@ -123,6 +123,32 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   entries. Final output matches Round 7 checksum
   `eb34c496498f8f96f1715f3a99b409cd28f6de125ce8920e62a1e1d5bd2f0f5c`.
 
+### 8. Remaining `getSehHal()` callers in `libvibratorservice.so` (Round 8)
+
+- After flashing the verified Round 7 `system.img`, `supportsHapticEngine()`
+  no longer crashed.
+- `system_server` then crashed in the next unpatched `getSehHal()` caller:
+  `android::vibrator::AidlHalWrapper::hasFeature(android::String16 const&)+220`
+  (`SIGSEGV`, null dereference at `0x1b4cc`).
+- Disassembled and patched all 11 remaining `getSehHal()` callers in
+  `system/system/lib64/libvibratorservice.so` so all 19/19 call sites return
+  safe `HalResult::ok(...)` values without touching the missing Samsung
+  `ISehVibrator` extension:
+  - `hasFeature` (`0x1b4bc`): `HalResult<bool>::ok(false)` (`mov w20, #0; b 0x1b508`)
+  - `getNumberOfPrebakedHapticPattern` (`0x1bae4`): `HalResult<int>::ok(0)` (`mov w20, #0; b 0x1bb2c`)
+  - `getAmplitudeList` (`0x1bed0`): `HalResult<vector<int>>::ok({})` (zero `[x19..x19+0x40]`, `x20=x24=0`, `b 0x1bf80`)
+  - 8 `void` methods (`setAmplitude` `0x1b5e0`, `setFrequencyType` `0x1b6d0`,
+    `performHapticEngine` `0x1b7c4`, `performCommonInputff` `0x1b8cc`,
+    `performPrebakedHapticPattern` `0x1b9dc`, `setForceTouchAmplitude` `0x1bbf0`,
+    `setFolderStatus` `0x1bce0`, `setFolderTentModeStatus` `0x1bdd0`):
+    zero `[sp+0x10]` and `[sp+0x8]`, jump to each function's `HalResult<void>::ok()` block.
+- Repacked only `system.img` to
+  `/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/system.img`
+  (`834e8d6cbd5f496e3f4ac408446eca9655ba0d2efd23ff8b7d1305a743388c5c`,
+  `3461050368` bytes). Loop-mount verified `libvibratorservice.so` SHA-256
+  `e61fa9f32fb666552d34930a59ba290c4125279543ead9b2f921a048353648b8` and
+  SELinux label `u:object_r:system_lib_file:s0`.
+
 ## Rebuilding
 
 ```powershell
