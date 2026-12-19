@@ -364,7 +364,33 @@ def main() -> int:
             write_text_atomic(fab_rc, "\n".join(out) + "\n")
             print("[fabric_crypto.rc] added disabled")
 
-    # 12. Create /data/overlays/preferences and /data/log/summary in init.rc
+    # 12. Allow system_server to set vendor.wifi.dualconcurrent.interface
+    # (SemWifiApChipInfo.checkWifiSharingAndPowerSave throws RuntimeException otherwise).
+    vpc = sr / "vendor/etc/selinux/vendor_property_contexts"
+    if vpc.is_file():
+        ensure_config_line(
+            vpc,
+            "vendor.wifi.dualconcurrent.interface\tu:object_r:vendor_sem_wifi_prop:s0",
+            "vendor.wifi.dualconcurrent.interface",
+        )
+        print("[vendor_property_contexts] added vendor.wifi.dualconcurrent.interface -> vendor_sem_wifi_prop")
+    if odm_cil.is_file():
+        cil_text = read_text(odm_cil)
+        wifi_rules = [
+            "(type vendor_sem_wifi_prop)",
+            "(roletype object_r vendor_sem_wifi_prop)",
+            "(typeattributeset property_type (vendor_sem_wifi_prop))",
+            "(typeattributeset vendor_property_type (vendor_sem_wifi_prop))",
+            "(typeattributeset vendor_public_property_type (vendor_sem_wifi_prop))",
+            "(allow system_server vendor_sem_wifi_prop (property_service (set)))",
+            "(allow system_server vendor_sem_wifi_prop (file (read getattr map open)))",
+        ]
+        added = [r for r in wifi_rules if r not in cil_text]
+        if added:
+            write_text_atomic(odm_cil, cil_text.rstrip() + "\n" + "\n".join(added) + "\n")
+            print(f"[odm_sepolicy.cil] added vendor_sem_wifi_prop rules ({len(added)})")
+
+    # 13. Create /data/overlays/preferences and /data/log/summary in init.rc
     init_rc = pr / "system/system/etc/init/hw/init.rc"
     if init_rc.is_file():
         lines = read_text(init_rc).splitlines()

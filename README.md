@@ -55,6 +55,13 @@ After fixing `supportsHapticEngine()`, `system_server` progressed to `Fingerprin
 - `system/system/etc/init/fabric_crypto.rc`: added `disabled` to stop the 5s `SIGABRT` loop.
 - `system/system/etc/init/hw/init.rc`: added `mkdir /data/overlays/preferences` and `mkdir /data/log/summary`.
 
+## Round 5 Fix (`SemWifiApChipInfo` `vendor.wifi.dualconcurrent.interface`)
+
+Round 4 DSU boot passed `FingerprintHandler` and crashed in `SemWifiApChipInfo.checkWifiSharingAndPowerSave` trying to set `vendor.wifi.dualconcurrent.interface` (`SELinux permission check failed`).
+
+- `vendor/etc/selinux/vendor_property_contexts`: mapped `vendor.wifi.dualconcurrent.interface` to `vendor_sem_wifi_prop`.
+- `odm/etc/selinux/odm_sepolicy.cil`: declared `vendor_sem_wifi_prop` (`property_type`, `vendor_property_type`, `vendor_public_property_type`) and allowed `system_server` to set and read it.
+
 ## Rebuilding
 
 ```powershell
