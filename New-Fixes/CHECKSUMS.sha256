@@ -1,9 +1,7 @@
-# Packed EROFS images on device
-# Round 15 (vendor.img and odm.img repacked -> /storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/)
-# system.img is Round 8, product.img is Round 13.
-# system_ext.img is unchanged from Round 1.
-834e8d6cbd5f496e3f4ac408446eca9655ba0d2efd23ff8b7d1305a743388c5c  system.img  # 3461050368 bytes (Round 8)
-abbb1c4510e05e74813b61b47b621042dec079dddc58c253bece180f79e45ef3  system_ext.img  # 285073408 bytes (Round 1, unchanged)
-ff0582cedd5a84d8eca417024d146f01d410d498942b32923c70ba192ca37a6f  product.img  # 1573928960 bytes (Round 13)
-5328f50292ed280ec4909be6796afbe186948ab63d003a7161190f3244a80566  vendor.img  # 975290368 bytes (Round 15)
-a846dac170941d73b76769df9d8007bf8b159e60f2f8e0b8c774d143ff847e4c  odm.img  # 946614272 bytes (Round 15)
+# Packed EROFS images on device (Round 16 full 5-image repack)
+# Output directory: /storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/
+834e8d6cbd5f496e3f4ac408446eca9655ba0d2efd23ff8b7d1305a743388c5c  system.img  # 3461050368 bytes
+abbb1c4510e05e74813b61b47b621042dec079dddc58c253bece180f79e45ef3  system_ext.img  # 285073408 bytes
+ff0582cedd5a84d8eca417024d146f01d410d498942b32923c70ba192ca37a6f  product.img  # 1573928960 bytes
+5328f50292ed280ec4909be6796afbe186948ab63d003a7161190f3244a80566  vendor.img  # 975290368 bytes
+a846dac170941d73b76769df9d8007bf8b159e60f2f8e0b8c774d143ff847e4c  odm.img  # 946614272 bytes

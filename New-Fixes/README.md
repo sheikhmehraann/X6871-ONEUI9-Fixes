@@ -343,6 +343,22 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   so `vold` creates matching `de/0`, `ce/0`, and `spblob` keys instead of
   leaving user 0 in `RUNNING_LOCKED`.
 
+### 16. Full 5-image repack and verification (Round 16)
+
+- Live Round 15 verification (`96,784` lines of logcat): `audioserver`
+  `EffectsConfig` errors `0`, `hal_health_default` -> `hal_thermal_service`
+  denials `0`, `com.sec.sve` / `RescueParty` `0`, `libvibratorservice.so` `0`,
+  `FingerprintHandler` `0`, `system_server` crashes `0`, `sys.boot_completed=1`,
+  SELinux `Enforcing`, `adb root` active.
+- Repacked all 5 EROFS images cleanly into
+  `/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/` with original DNA UUIDs,
+  checked each with `/system/bin/fsck.erofs`, and loop-mount verified all fix
+  markers and SELinux labels. All 5 SHA-256 checksums are deterministic and
+  recorded in `New-Fixes/CHECKSUMS.sha256`.
+- Install on a **fresh, clean DSU userdata partition** so `vold` creates
+  matching `de/0`, `ce/0`, and `spblob` keys instead of reusing stale `07:56`
+  keys from Round 11 (which caused `State: RUNNING_LOCKED` / `FallbackHome`).
+
 ## Rebuilding
 
 ```powershell
