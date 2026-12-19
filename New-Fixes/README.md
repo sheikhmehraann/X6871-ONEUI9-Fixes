@@ -387,6 +387,34 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   `946610176` bytes). Verified all 3 XMLs and `precompiled_sepolicy`
   (`1945155` B) on the loop-mounted image.
 
+### 18. Merge Samsung `vendor_*` OEM UIDs/GIDs and allow `sys.tile.lazy_booted` (Round 18)
+
+- Round 17 dropped `SecSetupWizard` `SamsungNfcAdapter` crashes from `262` to
+  `0`.
+- `pm18.bin` exposed the root cause behind `com.sec.android.sdhms`
+  `RescueParty WARM_REBOOT`, `scloud` ("cloud assist"), `sharelive` ("quick
+  share"), `beaconmanager`, `mdx.kit`, and `cmh` crashing all at once:
+  `Zygote.cpp:2219: selinux_android_setcontext(5004/5006/5009/5025/5026, ...) failed`.
+  Stock X6871's `vendor/etc/passwd` and `vendor/etc/group` were missing all 17
+  Samsung `vendor_*` OEM UID/GID definitions (`5004` through `5959`) needed by
+  `system_ext/etc/selinux/system_ext_seapp_contexts`.
+  - Because `com.samsung.android.scpm` (`5009`) failed to spawn in Zygote,
+    `com.sec.android.sdhms` threw `Unknown authority com.samsung.android.scpm.policy`
+    10 times and triggered `RescueParty WARM_REBOOT`.
+- `vendor.img`: merged all 17 non-conflicting `vendor_*` entries from OneUI's
+  `vendor/etc/passwd` and `vendor/etc/group` into staged stock `vendor`
+  (breaking hardlinks first).
+- `odm.img`: added `(allow platform_app system_prop (property_service (set)))`,
+  `(allow system_app system_prop (property_service (set)))`, and
+  `(allow vold system_prop (property_service (set)))` to `odm_sepolicy.cil` to
+  fix SystemUI's crash on `sys.tile.lazy_booted` and `vold`'s denial on
+  `sys.is_vold_shutdown`. Recompiled `precompiled_sepolicy` (`1945179` bytes).
+- Repacked only `vendor.img`
+  (`661870226d87088e976fd1c77cce9c6fedaf4c5966969d0b45bddcb026ead3f7`) and
+  `odm.img`
+  (`888de304e386ec442e55be6fad20db5c1a7b5bcd484438bd7b757ace2b1fe890`) to
+  `/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/`.
+
 ## Rebuilding
 
 ```powershell
