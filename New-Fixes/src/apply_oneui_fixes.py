@@ -328,6 +328,71 @@ def main() -> int:
             else:
                 print("[health HAL vintf] already version 5")
 
+    # Round 23: label /dev/socket/imsd so init can bind it (stops 5x imsd exit 1).
+    plat_fc = pr / "system/system/etc/selinux/plat_file_contexts"
+    if plat_fc.is_file():
+        text = read_text(plat_fc)
+        entry = "/dev/socket/imsd\tu:object_r:dnsproxyd_socket:s0"
+        if not any(l.strip().startswith("/dev/socket/imsd") for l in text.splitlines()):
+            sep = "" if (not text or text.endswith("\n")) else "\n"
+            write_text_atomic(plat_fc, text + sep + entry + "\n")
+            print("[plat_file_contexts] added /dev/socket/imsd")
+
+    # Round 23: create /data/overlays/preferences and /data/log/summary in init
+    # context (fails with Permission denied when run from odm/vendor_init).
+    init_rc = pr / "system/system/etc/init/hw/init.rc"
+    if init_rc.is_file():
+        lines = read_text(init_rc).splitlines()
+        out = []
+        has_ov = any(l.strip().startswith("mkdir /data/overlays/preferences ") for l in lines)
+        has_log = any(l.strip().startswith("mkdir /data/log/summary ") for l in lines)
+        changed = False
+        for line in lines:
+            out.append(line)
+            if not has_ov and line.strip().startswith("mkdir /data/overlays "):
+                out.append("    mkdir /data/overlays/preferences 0775 system system")
+                changed = True
+            if not has_log and line.strip().startswith("mkdir /data/log "):
+                out.append("    mkdir /data/log/summary 0775 system log")
+                changed = True
+        if changed:
+            write_text_atomic(init_rc, "\n".join(out) + "\n")
+            print("[init.rc] added /data/overlays/preferences and /data/log/summary")
+
+    # Round 23: disable vendor.tran_nfc_hal_launcher (stops 5x nfc2 SIGABRT).
+    tnfc = sr / "vendor/etc/init/vendor.transsion.nfc-service.rc"
+    if tnfc.is_file():
+        text = read_text(tnfc)
+        if "    disabled" not in text.splitlines():
+            out = [l.rstrip("\r") for l in text.splitlines()]
+            out.append("    disabled")
+            write_text_atomic(tnfc, "\n".join(out) + "\n")
+            print("[vendor.transsion.nfc-service.rc] added disabled")
+
+    # Round 23: comment out missing tms_device_modules.ko insmod.
+    thn = sr / "vendor/etc/init/init.thn31.nfc.rc"
+    if thn.is_file():
+        old = read_text(thn)
+        new = old.replace(
+            "    insmod /vendor/lib/modules/tms_device_modules.ko",
+            "    # disabled for X6871 OneUI port (module missing): insmod /vendor/lib/modules/tms_device_modules.ko",
+        )
+        if new != old:
+            write_text_atomic(thn, new)
+            print("[init.thn31.nfc.rc] disabled missing tms_device_modules.ko insmod")
+
+    # Round 23: fix double "property:" typo in stock init_conninfra.rc:39.
+    conn = sr / "vendor/etc/init/hw/init_conninfra.rc"
+    if conn.is_file():
+        old = read_text(conn)
+        new = old.replace(
+            "on property:property:persist.vendor.connsys.coredump.mode=0",
+            "on property:persist.vendor.connsys.coredump.mode=0",
+        )
+        if new != old:
+            write_text_atomic(conn, new)
+            print("[init_conninfra.rc] fixed property:property: typo")
+
     print("APPLY_DONE")
     return 0
 

@@ -615,6 +615,55 @@ Top actionable denials for `odm_sepolicy.cil`:
   during restart), leaving `mSimState[0]=UNKNOWN` and `defaultSubId=-1`.
   `SEM_RILJ` also logs `SEH_DATA for slot1 is disabled` (7x).
 
+### 23. Apply Round 22 audit fixes and repack `system.img`, `vendor.img`, `odm.img` (Round 23)
+
+Applied on Stock ROM (`X6871-16.3.0.155SP22(IN009PF001AZ)`) and persisted in
+`New-Fixes/src/apply_oneui_fixes.py`. Zero APKs or JARs were patched.
+
+- `system.img` (`f8baed9e49d65b03808746de3102c157d2cc04faa56d62652cbaca7bbc22853a`, `3461050368` B):
+  - Added `/dev/socket/imsd u:object_r:dnsproxyd_socket:s0` to
+    `system/system/etc/selinux/plat_file_contexts` so `init` can bind the
+    `imsd` socket (stops 5x `imsd` exit 1 crash loop).
+  - Moved `mkdir /data/overlays/preferences 0775 system system` and
+    `mkdir /data/log/summary 0775 system log` into
+    `system/system/etc/init/hw/init.rc` right after `/data/overlays` and
+    `/data/log` so they run under `init` instead of `vendor_init` (fixes
+    `themecenter` `openDatabase` crash, `SharedPreferencesImpl` errors, and
+    `LsLogSummary` dir prep errors).
+- `vendor.img` (`241854f9bd9426ecd6b971c22dfb7b2cd78c4520924a3a548be0f9de7782f7db`, `975290368` B):
+  - Added `disabled` to `service vendor.tran_nfc_hal_launcher` in
+    `vendor/etc/init/vendor.transsion.nfc-service.rc` (stops 5x
+    `android.hardware.nfc2-service.nxp_w` `SIGABRT`).
+  - Commented out missing `insmod /vendor/lib/modules/tms_device_modules.ko` in
+    `vendor/etc/init/init.thn31.nfc.rc`.
+  - Fixed stock `on property:property:persist.vendor.connsys.coredump.mode=0`
+    typo in `vendor/etc/init/hw/init_conninfra.rc`.
+- `odm.img` (`3a9e4319c971fecb4bd88330ebf4f6d74dd2cb43094cbfdc45a881f80d2ab6f9`, `946614272` B):
+  - Removed the two `mkdir` lines from `odm/etc/init/fingerprint-default.rc`
+    (moved to `system/system/etc/init/hw/init.rc`). Kept the Round 21
+    `on property:sys.boot_completed=1` -> `restart vendor.ril-daemon-mtk`
+    trigger.
+  - Appended 14 SELinux `allow` rules to `odm/etc/selinux/odm_sepolicy.cil`
+    covering `init_insmod_sh proc_cmdline`, `audioserver`/`bootanim`
+    `audio_prop`, `connsyslogger vendor_default_prop`, `bluetooth`/
+    `system_server mdlog_data_file`, `system_server`/`hal_health_default`/
+    `mtk_hal_bluetooth efs_file`, `system_server sysfs_batteryinfo`,
+    `system_server system_data_file ioctl`, `platform_app exported_wifi_prop`,
+    `perfmond proc_uptime`, and `ddexe ttyGS_device`.
+- Verification:
+  - `secilc` compiled `odm/etc/selinux/precompiled_sepolicy` with zero errors.
+  - `stage_and_pack.py --debug-adb --reuse-staged --only "system vendor odm"`
+    exited `0`, passed `fsck.erofs` and read-only loop-mount checks, and
+    confirmed each changed line inside the packed EROFS images.
+  - Not yet booted on DSU.
+- Still blocked on missing local Android NDK / `clang` toolchain (no APK
+  patching done):
+  - Custom `IHealth`/`ISehHealth` HAL shim for `getProperty(1/3/4)`
+    `LONG_MIN` and `charge_full` `500000` -> `5000000` uAh scaling (plus
+    standalone RRO for `Typical: 6000` -> `5000 mAh`).
+  - Custom `IRadioSim/slot1` proxy to retry `GET_SIM_STATUS` after
+    `RADIO_STATE_ON` (fixes `mSimState[0]=UNKNOWN`).
+
 ## Rebuilding
 
 ```powershell
