@@ -159,6 +159,15 @@ Fixes applied in `system.img`, `product.img`, `vendor.img`, and `odm.img`:
 - `system/system/etc/init/hw/init.rc` & `system/system/etc/floating_feature.xml`: enabled `settings put system super_fast_charging 1` on `sys.boot_completed=1` and set `SEC_FLOATING_FEATURE_AUDIO_NUMBER_OF_SPEAKER=2`.
 - `vendor/etc/audio_policy_configuration.xml`: ordered `samplingRates="48000 44100"`.
 
+## Round 17 Fixes (Complete `power_profile.xml` in `X6871OneUI9PowerOverlay.apk`)
+
+Round 16 hung on the boot animation because `X6871OneUI9PowerOverlay.apk` replaced `power_profile.xml` with only the three `battery.*` items, omitting `cpu.clusters.cores` and causing `system_server` (`batterystats-handler`) to crash:
+- `java.lang.ArrayIndexOutOfBoundsException: length=0; index=0 at com.android.server.power.stats.BatteryStatsImpl.noteUidProcessStateLocked`
+- Meanwhile `dmesg` confirmed `healthd: battery ... fc=5000000 cc=10 o=4 ca=701200 ct=2 hv=0 chg=u` (`health_launcher`, `libseh_health_shim.so` with `cycle_count=10`, and `hal_health_default` `sysfs_tc_charger_file` SELinux rules all started cleanly).
+
+Fix applied in `product.img`:
+- `src/power_profile.xml` & `product/overlay/X6871OneUI9PowerOverlay.apk`: preserved the full stock `FrameworkResOverlay` `power_profile.xml` (`cpu.clusters.cores`, `cpu.core_speeds.*`, `cpu.core_power.*`, `radio.on`, `wifi.*`, `modem.*`, `gps.*`) while setting `battery.capacity=5000`, `battery.typical.capacity=5000`, and `battery.rated.capacity=4900`. Verified live on DSU via soft reboot (`dumpsys batterystats --power-profile`: `battery.capacity=5000.0`).
+
 ## Rebuilding
 
 ```powershell
