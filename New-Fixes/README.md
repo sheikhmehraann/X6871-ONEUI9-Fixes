@@ -220,6 +220,30 @@ All fixes are applied to hardlink-staged copies of the clean DNA directories:
   (`82dd16e2a5613433e42dce0cf163472939f8d75bc0e9b396741c8af76a6ef121`,
   `946614272` bytes).
 
+### 12. Allow `hal_health_default` to call stock `IThermal/default` (Round 12)
+
+- Round 11 fixed `com.sec.sve` and `RescueParty` completely: OneUI 9 reached
+  `sys.boot_completed=1`, `vold unlockCeStorage SUCCESS`, and
+  `ActivityManager: !@Boot: bootcomplete`. Apps (`gms`, `phone`, `rampart`,
+  `cidmanager`) started normally and the UI displayed.
+- `cr12.bin` showed `hal_health_default` (`vendor.samsung.hardware.health-service`)
+  being denied `service_manager (find)` on `hal_thermal_service`
+  (`android.hardware.thermal.IThermal/default`) every 100ms, matching the
+  charging error dialog shown on screen.
+- Added `service_manager (find)`, bidirectional `binder (call transfer)`, and
+  `fd (use)` between `hal_health_default` and `hal_thermal_default` in staged
+  `odm/etc/selinux/odm_sepolicy.cil`.
+- Recompiled `odm/etc/selinux/precompiled_sepolicy` (`1945143` bytes) with
+  `/system/bin/secilc -M true -m -G -N -c 33` and repacked only `odm.img` to
+  `/storage/emulated/0/DNA/DNA_X6871-ONEUI-Port-IMGS/odm.img`
+  (`b12cdf3281d86ce57603df91da9a17f2c2df4d03c5185f93e8879e6cf0a86722`,
+  `946614272` bytes).
+- Separate loop cause in `pm12.bin`: after `bootcomplete`,
+  `UserDataPreparer.prepareUserDataLI()` triggered
+  `RecoverySystem.bootCommand(--prompt_and_wipe_data, --reason=failed to prepare internal storage for system user)`
+  with no matching `vold` or `installd` SELinux denial in `cr12.bin`. Recommend
+  installing onto a clean DSU userdata partition on the next test.
+
 ## Rebuilding
 
 ```powershell
