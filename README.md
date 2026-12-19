@@ -188,3 +188,22 @@ Fixes applied in `system.img`, `vendor.img`, and `odm.img`:
 ```powershell
 python src\stage_and_pack.py --debug-adb
 ```
+
+## Round 19 (Live DSU fixes + persistent repack of system, vendor, odm)
+
+1. **45W Super Fast Charging stability (`src/build_health_shim.py`)**:
+   - Observed `online:19, mcc:4500000, mcv:10000000, hvc:true` dropping back to `online:11` (`mcc:2000000, mcv:9000000`) during PPS taper when `ibat_ua < 3000000` and `vbus_mv < 8000`.
+   - Latched `s_latched_fast_mode` in `is_fast_or_hv_charger()` while `/sys/class/power_supply/charger/online == 1` (resetting to `0` on unplug) and added `/sys/devices/platform/charger/adapter_capacity` checks (`>= 25` W or `>= 25000` mW).
+   - Verified `vendor.health-default` running cleanly after live deployment.
+
+2. **Black wallpaper and hardware HEVC decoder (`src/apply_snap_oneui_fixes.py`)**:
+   - Live `InfinityWallpaper` (`com.samsung.android.wallpaper.live`) failed with `C2SoftHevcDec: Fatal error in decoder 0x43dd` and `SprWallpaper|InfinityWallpaper: onFrameChanged: seekTo failed` because `debug.stagefright.ccodec=1` disabled `media_codecs_c2.xml` in `MediaCodecList`, leaving `c2.mtk.hevc.decoder` unregistered and forcing `1440x3120` HEVC playback onto `c2.android.hevc.decoder`.
+   - Set `debug.stagefright.ccodec=4` in `/system/build.prop` (tested live + soft-rebooted DSU). Confirmed `c2.mtk.hevc.decoder` (`v4l2` HW decoder) active at `1440x3120 (fps:90)` with zero `SprWallpaper` errors.
+
+3. **SIM / RIL (`src/seh_radio_sim_hal.cpp`, `src/build_ril_sim_kick.py`, `src/apply_snap_oneui_fixes.py`)**:
+   - Traced `SemRIL.getIccCardStatus()` in `telephony-common.jar`: Samsung `SemRIL` queries `ServiceManager.waitForDeclaredService("vendor.samsung.hardware.radio.sim.ISehRadioSim/slot1")` and returns `RADIO_NOT_AVAILABLE` without calling `IRadioSim/slot1` when `ISehRadioSim` is absent from VINTF.
+   - Added `AIBinder_markVintfStability()` in `seh_radio_sim_hal.cpp`, installed `vendor.samsung.hardware.radio.sim-service` (`u:object_r:rild_exec:s0`), `/vendor/etc/init/seh-radio-sim.rc`, `/vendor/etc/vintf/manifest/seh-radio-sim.xml`, and `hal_radio_service` entries in `vendor_service_contexts`.
+   - Updated `libmtkrillog.so` (`src/build_ril_sim_kick.py`) to export `mtkLogV/D/I/W/E/mtkAssert`, patch `radioSim::getIccCardStatusResponse` via `.data.rel.ro`/`.data` RW scan, and call `_ZN8radioSim19simStatusChangedIndEjii9RIL_ErrnoPKvm`.
+
+4. **Full Samsung identity (`src/apply_snap_oneui_fixes.py`)**:
+   - Tested live with `resetprop` and soft reboot (`stop ; start`), then persisted `ro.product.{vendor,odm,bootimage}.{brand,manufacturer,device,name,model}`, `ro.{vendor,odm,bootimage}.build.fingerprint`, and `ro.product.board=m3q` in `vendor/build.prop` and `odm/etc/build.prop`, removing `ro.tr_build.bom` and `ro.tran.odm.version`.

@@ -76,6 +76,7 @@ def main() -> int:
         "dalvik.vm.heapsize=": "dalvik.vm.heapsize=512m",
         "persist.sys.force_sw_gles=": "persist.sys.force_sw_gles=0",
         "ro.sf.lcd_density=": "ro.sf.lcd_density=480",
+        "debug.stagefright.ccodec=": "debug.stagefright.ccodec=4",
     }
     adb_props = [
         ("ro.adb.secure", "0"),
@@ -107,6 +108,8 @@ def main() -> int:
             if matched_adb:
                 continue
         out_bp.append(line)
+    if not any(l.startswith("debug.stagefright.ccodec=") for l in out_bp):
+        out_bp.append("debug.stagefright.ccodec=4")
     if args.debug_adb:
         missing = [(pk, pv) for pk, pv in adb_props if pk not in seen_adb]
         if missing:
@@ -297,6 +300,11 @@ def main() -> int:
     libcpx_targets.append(libcpx_dst)
     for t in libcpx_targets:
         patch_libcpx_needed(t)
+
+    work_dir = Path(__file__).resolve().parent
+    shim_src = work_dir / "libseh_health_shim.so"
+    if shim_src.is_file():
+        copy_unlink(shim_src, sr / "vendor/lib64/libseh_health_shim.so", 0o644)
 
     # Switch health RC to health_launcher (sets LD_PRELOAD=libseh_health_shim.so
     # without AT_SECURE stripping it) -> execs vendor.samsung.hardware.health-service.
@@ -700,6 +708,92 @@ def main() -> int:
     if vpc.is_file():
         ensure_config_line(vpc, "vendor.dolby.    u:object_r:vendor_mtk_audiohal_prop:s0", "vendor.dolby.")
         print("[vendor_property_contexts] labeled vendor.dolby.* as vendor_mtk_audiohal_prop")
+
+    # Install libmtkrillog.so hook + ISehRadioSim HAL + init RC + VINTF + SELinux context
+    ril_kick_src = work_dir / "libmtkrillog.so"
+    if ril_kick_src.is_file():
+        copy_unlink(ril_kick_src, sr / "vendor/lib64/libmtkrillog.so", 0o644)
+        ensure_config_line(vfc, r"/(vendor|system/vendor)/lib64/libmtkrillog\.so u:object_r:same_process_hal_file:s0", r"/(vendor|system/vendor)/lib64/libmtkrillog\.so")
+        ensure_config_line(vfs, "vendor/lib64/libmtkrillog.so 0 0 0644", "vendor/lib64/libmtkrillog.so")
+
+    seh_sim_src = work_dir / "vendor.samsung.hardware.radio.sim-service"
+    if seh_sim_src.is_file():
+        copy_unlink(seh_sim_src, sr / "vendor/bin/hw/vendor.samsung.hardware.radio.sim-service", 0o755)
+        ensure_config_line(vfc, r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.radio\.sim-service u:object_r:rild_exec:s0", r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.radio\.sim-service")
+        ensure_config_line(vfs, "vendor/bin/hw/vendor.samsung.hardware.radio.sim-service 0 2000 0755", "vendor/bin/hw/vendor.samsung.hardware.radio.sim-service")
+
+        seh_sim_rc = sr / "vendor/etc/init/seh-radio-sim.rc"
+        write_text_atomic(seh_sim_rc, (
+            "service vendor.seh-radio-sim /vendor/bin/hw/vendor.samsung.hardware.radio.sim-service\n"
+            "    class hal\n"
+            "    user radio\n"
+            "    group radio\n"
+            "    seclabel u:r:mtk_hal_rild:s0\n"
+        ))
+        ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/init/seh-radio-sim\.rc u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/init/seh-radio-sim\.rc")
+        ensure_config_line(vfs, "vendor/etc/init/seh-radio-sim.rc 0 0 0644", "vendor/etc/init/seh-radio-sim.rc")
+
+        seh_sim_xml = sr / "vendor/etc/vintf/manifest/seh-radio-sim.xml"
+        seh_sim_xml.parent.mkdir(parents=True, exist_ok=True)
+        write_text_atomic(seh_sim_xml, (
+            '<manifest version="1.0" type="device">\n'
+            '    <hal format="aidl">\n'
+            '        <name>vendor.samsung.hardware.radio.sim</name>\n'
+            '        <version>1</version>\n'
+            '        <fqname>ISehRadioSim/slot1</fqname>\n'
+            '        <fqname>ISehRadioSim/slot2</fqname>\n'
+            '    </hal>\n'
+            '</manifest>\n'
+        ))
+        ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/vintf/manifest/seh-radio-sim\.xml u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/vintf/manifest/seh-radio-sim\.xml")
+        ensure_config_line(vfs, "vendor/etc/vintf/manifest/seh-radio-sim.xml 0 0 0644", "vendor/etc/vintf/manifest/seh-radio-sim.xml")
+
+        if vsc.is_file():
+            ensure_config_line(vsc, "vendor.samsung.hardware.radio.sim.ISehRadioSim/slot1\tu:object_r:hal_radio_service:s0", "vendor.samsung.hardware.radio.sim.ISehRadioSim/slot1")
+            ensure_config_line(vsc, "vendor.samsung.hardware.radio.sim.ISehRadioSim/slot2\tu:object_r:hal_radio_service:s0", "vendor.samsung.hardware.radio.sim.ISehRadioSim/slot2")
+        print("[radio] installed libmtkrillog.so + ISehRadioSim HAL + VINTF + init RC")
+
+    # Full Samsung identity in vendor/build.prop and odm/etc/build.prop
+    sam_fp = "samsung/m3qxxx/m3q:17/CP2A.260605.016/S948BXXS7BZL3:user/release-keys"
+    id_map = {
+        "ro.product.vendor.brand=": "ro.product.vendor.brand=samsung",
+        "ro.product.vendor.manufacturer=": "ro.product.vendor.manufacturer=samsung",
+        "ro.product.vendor.device=": "ro.product.vendor.device=m3q",
+        "ro.product.vendor.name=": "ro.product.vendor.name=m3qxxx",
+        "ro.product.vendor.model=": "ro.product.vendor.model=SM-S948B",
+        "ro.vendor.build.fingerprint=": f"ro.vendor.build.fingerprint={sam_fp}",
+        "ro.product.bootimage.brand=": "ro.product.bootimage.brand=samsung",
+        "ro.product.bootimage.manufacturer=": "ro.product.bootimage.manufacturer=samsung",
+        "ro.product.bootimage.device=": "ro.product.bootimage.device=m3q",
+        "ro.product.bootimage.name=": "ro.product.bootimage.name=m3qxxx",
+        "ro.product.bootimage.model=": "ro.product.bootimage.model=SM-S948B",
+        "ro.bootimage.build.fingerprint=": f"ro.bootimage.build.fingerprint={sam_fp}",
+        "ro.product.odm.brand=": "ro.product.odm.brand=samsung",
+        "ro.product.odm.manufacturer=": "ro.product.odm.manufacturer=samsung",
+        "ro.product.odm.device=": "ro.product.odm.device=m3q",
+        "ro.product.odm.name=": "ro.product.odm.name=m3qxxx",
+        "ro.product.odm.model=": "ro.product.odm.model=SM-S948B",
+        "ro.odm.build.fingerprint=": f"ro.odm.build.fingerprint={sam_fp}",
+        "ro.product.board=": "ro.product.board=m3q",
+    }
+    drop_prefixes = ("ro.tr_build.bom=", "ro.tran.odm.version=")
+    for prop_path in (sr / "vendor/build.prop", sr / "odm/etc/build.prop"):
+        if not prop_path.is_file():
+            continue
+        new_lines = []
+        for line in read_text(prop_path).splitlines():
+            if line.startswith(drop_prefixes):
+                continue
+            replaced = False
+            for k, v in id_map.items():
+                if line.startswith(k):
+                    new_lines.append(v)
+                    replaced = True
+                    break
+            if not replaced:
+                new_lines.append(line)
+        write_text_atomic(prop_path, "\n".join(new_lines) + "\n")
+    print("[identity] updated vendor/odm build.prop to SM-S948B / samsung / m3q")
 
     print("APPLY_SNAP_DONE")
     return 0

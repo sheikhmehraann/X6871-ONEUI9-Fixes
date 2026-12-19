@@ -213,18 +213,37 @@ def main() -> int:
     ap.add_argument("--reuse-staged", action="store_true")
     args = ap.parse_args()
 
+    import tempfile
     adb = ["adb", "-s", args.serial]
     run(adb + ["shell", "rm -rf /data/local/tmp/snap_oneui_pack_work && mkdir -p /data/local/tmp/snap_oneui_pack_work"])
-    files = [
-        HERE / "apply_snap_oneui_fixes.py",
-        REPO_ROOT / "system/system/etc/cgroups.json",
-        REPO_ROOT / "odm/etc/selinux/debug_adb_root.cil",
-    ]
-    for f in files:
-        pr = run(adb + ["push", str(f), f"/data/local/tmp/snap_oneui_pack_work/{f.name}"])
-        if pr.returncode != 0:
-            print(pr.stderr, file=sys.stderr)
-            return pr.returncode
+    with tempfile.TemporaryDirectory(prefix="snap_pack_bins_") as td:
+        td_path = Path(td)
+        shim_bin = td_path / "libseh_health_shim.so"
+        ril_bin = td_path / "libmtkrillog.so"
+        sim_bin = td_path / "vendor.samsung.hardware.radio.sim-service"
+        for script, out_p in (
+            (HERE / "build_health_shim.py", shim_bin),
+            (HERE / "build_ril_sim_kick.py", ril_bin),
+            (HERE / "build_seh_radio_sim_hal.py", sim_bin),
+        ):
+            r = subprocess.run([sys.executable, str(script), str(out_p)], capture_output=True, text=True)
+            if r.returncode != 0:
+                print(r.stdout, r.stderr, file=sys.stderr)
+                return r.returncode
+
+        files = [
+            HERE / "apply_snap_oneui_fixes.py",
+            REPO_ROOT / "system/system/etc/cgroups.json",
+            REPO_ROOT / "odm/etc/selinux/debug_adb_root.cil",
+            shim_bin,
+            ril_bin,
+            sim_bin,
+        ]
+        for f in files:
+            pr = run(adb + ["push", str(f), f"/data/local/tmp/snap_oneui_pack_work/{f.name}"])
+            if pr.returncode != 0:
+                print(pr.stderr, file=sys.stderr)
+                return pr.returncode
 
     sh_local = HERE / "_stage_and_pack.sh"
     try:

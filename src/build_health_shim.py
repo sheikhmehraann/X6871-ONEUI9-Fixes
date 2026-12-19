@@ -112,15 +112,19 @@ static int is_plain_usb(const char* s) {
             (s[3] == '\0' || s[3] == '\n' || s[3] == '\r'));
 }
 
+static int s_latched_fast_mode = 0;
+
 static int is_fast_or_hv_charger(int* out_is_pd_apdo) {
     char online_buf[32] = {0};
     char type_buf[64] = {0};
     char pd_buf[64] = {0};
     char vbus_buf[32] = {0};
     char cur_buf[32] = {0};
+    char cap_buf[32] = {0};
     if (out_is_pd_apdo) *out_is_pd_apdo = 0;
     if (read_real_sysfs("/sys/class/power_supply/charger/online", online_buf, sizeof(online_buf)) <= 0 ||
         parse_long_prefix(online_buf) != 1) {
+        s_latched_fast_mode = 0;
         return 0;
     }
     read_real_sysfs("/sys/class/power_supply/charger/type", type_buf, sizeof(type_buf));
@@ -133,10 +137,15 @@ static int is_fast_or_hv_charger(int* out_is_pd_apdo) {
         ibat_ua = parse_long_prefix(cur_buf);
         if (ibat_ua < 0) ibat_ua = -ibat_ua;
     }
+    long adapter_cap = 0;
+    if (read_real_sysfs("/sys/devices/platform/charger/adapter_capacity", cap_buf, sizeof(cap_buf)) > 0) {
+        adapter_cap = parse_long_prefix(cap_buf);
+    }
     if (read_real_sysfs("/sys/devices/platform/charger/pd_type", pd_buf, sizeof(pd_buf)) > 0) {
         if (strstr(pd_buf, "pps") != 0 || strstr(pd_buf, "PPS") != 0 ||
             strstr(pd_buf, "apdo") != 0 || strstr(pd_buf, "pe5") != 0 ||
             strstr(pd_buf, "PD") != 0) {
+            s_latched_fast_mode = 2;
             if (out_is_pd_apdo) *out_is_pd_apdo = 1;
             return 2;
         }
@@ -146,25 +155,34 @@ static int is_fast_or_hv_charger(int* out_is_pd_apdo) {
         read_real_sysfs("/sys/class/power_supply/11280000.i2c:mt6375@34:chg/usb_type", usb_type_buf, sizeof(usb_type_buf)) > 0) {
         if (strstr(usb_type_buf, "[PD_PPS]") != 0 || strstr(usb_type_buf, "[PD]") != 0 ||
             strstr(usb_type_buf, "[PD_DRP]") != 0) {
+            s_latched_fast_mode = 2;
             if (out_is_pd_apdo) *out_is_pd_apdo = 1;
             return 2;
         }
     }
-    if (strstr(type_buf, "USB_PD") != 0 || vbus_mv >= 8000 || ibat_ua >= 3000000) {
+    if (strstr(type_buf, "USB_PD") != 0 || vbus_mv >= 8000 || ibat_ua >= 3000000 ||
+        (adapter_cap >= 25 && adapter_cap < 1000) || adapter_cap >= 25000) {
+        s_latched_fast_mode = 2;
         if (out_is_pd_apdo) *out_is_pd_apdo = 1;
         return 2;
     }
-    if (is_plain_usb(type_buf) && vbus_mv < 6500) {
+    if (s_latched_fast_mode == 2) {
+        if (out_is_pd_apdo) *out_is_pd_apdo = 1;
+        return 2;
+    }
+    if (is_plain_usb(type_buf) && vbus_mv < 6500 && s_latched_fast_mode == 0) {
         return 0;
     }
     if (vbus_mv >= 6500 || strstr(type_buf, "USB_DCP") != 0 || strstr(type_buf, "USB_CDP") != 0 ||
         (pd_buf[0] != '\0' && pd_buf[0] != '\n' && strstr(pd_buf, "normal") == 0)) {
+        if (s_latched_fast_mode < 1) s_latched_fast_mode = 1;
         return 1;
     }
     if (!is_plain_usb(type_buf) && type_buf[0] != '\0') {
+        if (s_latched_fast_mode < 1) s_latched_fast_mode = 1;
         return 1;
     }
-    return 0;
+    return s_latched_fast_mode;
 }
 
 static int synth_value(const char* path, char* out, size_t cap) {
