@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 ZIG = os.environ.get(
@@ -9,7 +10,7 @@ ZIG = os.environ.get(
 )
 HERE = Path(__file__).resolve().parent
 SRC = HERE / "x6871_fod_overlay.cpp"
-OUT = HERE / "libx6871_fod_overlay.so"
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "libx6871_fod_overlay.so"
 
 def main():
     tmp = HERE / "_build_fod_overlay"
