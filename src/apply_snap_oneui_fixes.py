@@ -565,6 +565,8 @@ def main() -> int:
         fod_rc = pr / "system/system/etc/init/x6871_fod_overlay.rc"
         write_text_atomic(
             fod_rc,
+            "on post-fs-data\n"
+            "    mount none /odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml /vendor/etc/audio_policy_configuration_a2dp_offload_disabled.xml bind\n\n"
             "service x6871_fod_overlay /system/bin/sh -c \"LD_PRELOAD=/system/lib64/libx6871_fod_overlay.so exec /system/bin/sh -c 'while true; do sleep 3600; done'\"\n"
             "    class main\n"
             "    user system\n"
@@ -919,6 +921,17 @@ def main() -> int:
         ensure_config_line(ofs, "odm/etc/vconfig/audio/dolby 0 0 0755", "odm/etc/vconfig/audio/dolby")
         ensure_config_line(ofs, "odm/etc/vconfig/audio/dolby/dax-default.xml 0 0 0644", "odm/etc/vconfig/audio/dolby/dax-default.xml")
         print("[dolby] installed SM-S948B dax-default.xml in vendor/etc/dolby and odm/etc/vconfig/audio/dolby")
+
+    ap_xml_src = HERE / "audio_policy_configuration_a2dp_offload_disabled.xml"
+    if ap_xml_src.is_file():
+        ofc = sr / "config/odm_file_contexts"
+        ofs = sr / "config/odm_fs_config"
+        o_ap_dst = sr / "odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml"
+        o_ap_dst.parent.mkdir(parents=True, exist_ok=True)
+        copy_unlink(ap_xml_src, o_ap_dst, 0o644)
+        ensure_config_line(ofc, r"/odm/etc/audio_policy_configuration_a2dp_offload_disabled\.xml u:object_r:vendor_configs_file:s0", r"/odm/etc/audio_policy_configuration_a2dp_offload_disabled\.xml")
+        ensure_config_line(ofs, "odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml 0 0 0644", "odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml")
+        print("[audio] installed patched audio_policy_configuration_a2dp_offload_disabled.xml in odm/etc")
 
     dax_bin_src = pvr / "firmware/dax_param.bin"
     if dax_bin_src.is_file():

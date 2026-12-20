@@ -358,7 +358,7 @@ ScopedAStatusABI _ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCa
             if (!g_is_enroll) emit_acquired(self, 7, 1005); // onFingerUp / handleCaptureCompleted
             return ScopedAStatusABI(AStatus_newOk());
         }
-        if (vendorCode != 1 && vendorCode != 2 && vendorCode < 1000) {
+        if (vendorCode < 1000 && (g_is_enroll || (vendorCode != 1 && vendorCode != 2))) {
             __android_log_print(ANDROID_LOG_INFO, kTag, "BpSessionCallback::onAcquired suppressed vendor=%d", vendorCode);
             return ScopedAStatusABI(AStatus_newOk());
         }
