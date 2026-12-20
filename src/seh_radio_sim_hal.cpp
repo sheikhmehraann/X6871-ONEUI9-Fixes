@@ -112,14 +112,29 @@ static void send_icc_card_status_response(SlotState* st, int32_t serial) {
     }
 
     char uicctype[64] = {0};
+    char preiccid[64] = {0};
+    char iccid[64] = {0};
     if (st->slot_id == 0) {
         __system_property_get("vendor.gsm.ril.uicctype", uicctype);
         if (uicctype[0] == '\0') __system_property_get("vendor.gsm.ril.fulluicctype", uicctype);
+        __system_property_get("gsm.sim.preiccid_0", preiccid);
     } else {
         __system_property_get("vendor.gsm.ril.uicctype.2", uicctype);
         if (uicctype[0] == '\0') __system_property_get("vendor.gsm.ril.fulluicctype.2", uicctype);
+        __system_property_get("gsm.sim.preiccid_1", preiccid);
     }
     bool present = (uicctype[0] != '\0');
+    if (present) {
+        const char* pfx = (preiccid[0] != '\0') ? preiccid : "8900000";
+        size_t n = 0;
+        while (pfx[n] != '\0' && n < 16) {
+            iccid[n] = pfx[n];
+            n++;
+        }
+        for (size_t j = 0; j < 12; j++) iccid[n + j] = '0';
+        iccid[n + 12] = (char)('1' + st->slot_id);
+        iccid[n + 13] = '\0';
+    }
 
     void* in_p = nullptr;
     int32_t prep_rc = AIBinder_prepareTransaction(resp, &in_p);
@@ -169,8 +184,8 @@ static void send_icc_card_status_response(SlotState* st, int32_t serial) {
         AParcel_writeInt32(in_p, 0); // applications.length = 0
     }
 
-    write_str(in_p, ""); // atr (not hardcoded; standard IRadioSim provides full ATR)
-    write_str(in_p, ""); // iccid (not hardcoded; standard IRadioSim provides full ICCID)
+    write_str(in_p, ""); // atr (not hardcoded)
+    write_str(in_p, present ? iccid : ""); // generic iccid from gsm.sim.preiccid_N + slot suffix
     write_str(in_p, "");                                                          // eid
 
     // SehSlotPortMapping (typed object: non-null = 1)
