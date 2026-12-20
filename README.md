@@ -345,6 +345,14 @@ python src\stage_and_pack.py --debug-adb
    - Updated `apply_snap_oneui_fixes.py` to remove those four eSIM priv-app directories and their permission/default-permission/autoinstall/sysconfig XML files, in addition to setting `nfc.product.support.esim=0` in `vendor/build.prop`.
    - Also populated `customer_carrier_feature.json` with all canonical IDs parsed from `carrier_canonical_id_list.json` so `SemCarrierFeature` matches any SIM card.
 
+## Round 29 (`ril.ICC_TYPE0`/`1` and live verification of Mobile networks + eSIM removal)
+
+1. **`ril.ICC_TYPE0` and `ril.ICC_TYPE1` (`src/seh_radio_sim_hal.cpp`)**:
+   - `SecSimFeatureProviderImpl.getEnabledSimCnt()` in `SecSettings.apk` (`classes3.dex`) read `phone1_on`/`phone2_on` and `ril.ICC_TYPE0`/`ril.ICC_TYPE1` (`"0"` absent, `"1"` SIM, `"2"` USIM), returning `0` and causing `ConnectionsUtils.isNoSIM` to hide **Mobile networks** even when `gsm.sim.currentcardstatus=3,0`.
+   - Updated `seh_radio_sim_hal.cpp` to set `ril.ICC_TYPE0` and `ril.ICC_TYPE1` dynamically from `vendor.gsm.ril.uicctype` / `.2` alongside `gsm.sim.currentcardstatus` (`14344` bytes, exit `0`).
+   - Verified live on DSU after soft reboot and `vendor.ril-daemon-mtk` restart: `pm list features | grep euicc` and `pm list packages | grep -E 'euicc|esim'` both returned empty, `SecSimFeatureProvider: getEnabledSimCnt : 1`, `Mobile networks` appeared in Settings -> Connections (`uiautomator` dump), `SimCardMgrActivity` opened cleanly, and `SIM 1` registered on `Jio True5G` (`NR_SA`) while `SIM 2` (uninserted) stayed `POWER_OFF`.
+
+
 
 
 

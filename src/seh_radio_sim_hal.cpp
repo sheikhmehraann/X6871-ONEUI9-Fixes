@@ -129,6 +129,12 @@ static void send_icc_card_status_response(SlotState* st, int32_t serial) {
         '\0',
     };
     __system_property_set("gsm.sim.currentcardstatus", card_status);
+    const char* icc0 = (uicc1[0] == '\0') ? "0"
+        : (uicc1[0] == 'S' && uicc1[1] == 'I' && uicc1[2] == 'M' && uicc1[3] == '\0') ? "1" : "2";
+    const char* icc1 = (uicc2[0] == '\0') ? "0"
+        : (uicc2[0] == 'S' && uicc2[1] == 'I' && uicc2[2] == 'M' && uicc2[3] == '\0') ? "1" : "2";
+    __system_property_set("ril.ICC_TYPE0", icc0);
+    __system_property_set("ril.ICC_TYPE1", icc1);
 
     if (st->slot_id == 0) {
         for (size_t i = 0; i < sizeof(uicctype); i++) {
