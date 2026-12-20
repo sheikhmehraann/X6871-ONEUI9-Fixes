@@ -566,6 +566,10 @@ def main() -> int:
         write_text_atomic(
             fod_rc,
             "on post-fs-data\n"
+            "    mkdir /data/efs 0775 radio system\n"
+            "    mkdir /data/efs/imei 0775 radio system\n"
+            "    mount none /data/efs /efs bind\n"
+            "    restorecon_recursive /data/efs\n"
             "    restorecon_recursive /data/overlays\n"
             "    mount none /odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml /vendor/etc/audio_policy_configuration_a2dp_offload_disabled.xml bind\n\n"
             "service x6871_fod_overlay /system/bin/sh -c \"LD_PRELOAD=/system/lib64/libx6871_fod_overlay.so exec /system/bin/sh -c 'while true; do sleep 3600; done'\"\n"
@@ -1020,6 +1024,9 @@ def main() -> int:
             _dax_t = _dax_t.replace('<bass-enhancer-enable value="false" />', '<bass-enhancer-enable value="true" />')
             _dax_t = _dax_t.replace('<bass-enhancer-boost value="192" />', '<bass-enhancer-boost value="384" />')
             _dax_t = _dax_t.replace('<system-gain value ="-8" />', '<system-gain value ="0" />')
+            _dax_t = _dax_t.replace('<system-gain value ="-16" />', '<system-gain value ="0" />')
+            _dax_t = _dax_t.replace('<system-gain value ="-20" />', '<system-gain value ="0" />')
+            _dax_t = _dax_t.replace('<calibration-boost value="0" />', '<calibration-boost value="48" />')
             write_text_atomic(dax_dst, _dax_t)
         ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/dolby(/.*)? u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/dolby(/.*)?")
         ensure_config_line(vfs, "vendor/etc/dolby 0 0 0755", "vendor/etc/dolby")
@@ -1035,6 +1042,9 @@ def main() -> int:
         _o_dax_t = _o_dax_t.replace('<bass-enhancer-enable value="false" />', '<bass-enhancer-enable value="true" />')
         _o_dax_t = _o_dax_t.replace('<bass-enhancer-boost value="192" />', '<bass-enhancer-boost value="384" />')
         _o_dax_t = _o_dax_t.replace('<system-gain value ="-8" />', '<system-gain value ="0" />')
+        _o_dax_t = _o_dax_t.replace('<system-gain value ="-16" />', '<system-gain value ="0" />')
+        _o_dax_t = _o_dax_t.replace('<system-gain value ="-20" />', '<system-gain value ="0" />')
+        _o_dax_t = _o_dax_t.replace('<calibration-boost value="0" />', '<calibration-boost value="48" />')
         write_text_atomic(o_dax_dir / "dax-default.xml", _o_dax_t)
         ensure_config_line(ofc, r"/odm/etc/vconfig/audio/dolby(/.*)? u:object_r:vendor_configs_file:s0", r"/odm/etc/vconfig/audio/dolby(/.*)?")
         ensure_config_line(ofs, "odm/etc/vconfig/audio/dolby 0 0 0755", "odm/etc/vconfig/audio/dolby")
@@ -1214,6 +1224,11 @@ def main() -> int:
         "  settings put secure lock_screen_show_notifications 1 >/dev/null 2>&1\n"
         "  setprop persist.x6871.locknoti_init 1\n"
         "fi\n"
+        "if [ \"$(getprop persist.x6871.anr_pkg_disabled)\" != \"1\" ]; then\n"
+        "  pm disable com.samsung.android.networkdiagnostic >/dev/null 2>&1\n"
+        "  pm disable com.samsung.android.ipsgeofence >/dev/null 2>&1\n"
+        "  setprop persist.x6871.anr_pkg_disabled 1\n"
+        "fi\n"
         "prev_blf=\"\"\n"
         "prev_op=\"\"\n"
         "prev_sm=\"\"\n"
@@ -1256,6 +1271,17 @@ def main() -> int:
         "      settings put system min_refresh_rate 60.0\n"
         "    fi\n"
         "    prev_rr=\"$rr\"\n"
+        "  fi\n"
+        "  mcsc=$(getprop ril.matchedcsc 2>/dev/null)\n"
+        "  if [ -n \"$mcsc\" ] && [ -d \"/optics/configs/carriers/single/$mcsc/conf/system\" ]; then\n"
+        "    cur_mps=$(cat /data/efs/imei/mps_code.dat 2>/dev/null)\n"
+        "    if [ \"$cur_mps\" != \"$mcsc\" ]; then\n"
+        "      mkdir -p /data/efs/imei\n"
+        "      printf '%s' \"$mcsc\" > /data/efs/imei/mps_code.dat\n"
+        "      printf '%s' \"$mcsc\" > /efs/imei/mps_code.dat 2>/dev/null\n"
+        "      chmod 644 /data/efs/imei/mps_code.dat\n"
+        "      setprop persist.sys.omc_sales_code \"$mcsc\"\n"
+        "    fi\n"
         "  fi\n"
         "  sleep 1\n"
         "done\n"
@@ -1432,6 +1458,8 @@ def main() -> int:
         ensure_config_line(sys_bp, "ro.surface_flinger.has_wide_color_display=true", "ro.surface_flinger.has_wide_color_display=")
         ensure_config_line(sys_bp, "ro.multisim.simslotcount=2", "ro.multisim.simslotcount=")
         ensure_config_line(sys_bp, "persist.dbg.volte_avail_ovr=1", "persist.dbg.volte_avail_ovr=")
+        ensure_config_line(sys_bp, "ro.omc.changetype=NONE", "ro.omc.changetype=")
+        ensure_config_line(sys_bp, "ro.simbased.changetype=OMC", "ro.simbased.changetype=")
         ensure_config_line(sys_bp, "persist.dbg.vt_avail_ovr=1", "persist.dbg.vt_avail_ovr=")
         ensure_config_line(sys_bp, "persist.dbg.wfc_avail_ovr=1", "persist.dbg.wfc_avail_ovr=")
 
@@ -1667,23 +1695,28 @@ def main() -> int:
             write_text_atomic(_ff_p, _ff_t2)
             print("[floating_feature.xml] disabled TORCH_BRIGHTNESS_LEVEL")
 
-    # Patch libvkmanager.so VaultKeeperManager::getInstance() -> return nullptr (fixes 32s BT hang/crash)
+    # Patch libvkmanager.so AServiceManager_getService() calls -> mov x0, xzr
+    # Avoids 30s hang waiting for ISehVaultKeeper/default while keeping getInstance() valid for DmcService.
     _vk_p = pr / "system/system/lib64/libvkmanager.so"
     if _vk_p.is_file():
         _vk_b = bytearray(_vk_p.read_bytes())
-        _vk_ret = bytes.fromhex("e0031faac0035fd6")
+        _vk_mov0 = bytes.fromhex("e0031faa")
         _vk_cnt = 0
-        for _vk_off, _vk_orig in ((0x481C, "3f2303d5fd7bbea9"), (0x4884, "3f2303d5fd7bbda9")):
-            _orig_b = bytes.fromhex(_vk_orig)
-            if bytes(_vk_b[_vk_off : _vk_off + 8]) == _orig_b:
-                _vk_b[_vk_off : _vk_off + 8] = _vk_ret
+        for _vk_off, _vk_orig in (
+            (0x4984, "ef080094"), (0x4D98, "ea070094"), (0x5254, "bb060094"),
+            (0x5504, "0f060094"), (0x5A70, "b4040094"), (0x5E3C, "c1030094"),
+            (0x6048, "3e030094"), (0x634C, "7d020094"), (0x6578, "f2010094"),
+            (0x6784, "6f010094"), (0x69A4, "e7000094"),
+        ):
+            if bytes(_vk_b[_vk_off : _vk_off + 4]) == bytes.fromhex(_vk_orig):
+                _vk_b[_vk_off : _vk_off + 4] = _vk_mov0
                 _vk_cnt += 1
         if _vk_cnt:
             _vk_tmp = _vk_p.with_name(_vk_p.name + ".tmp_ephs")
             _vk_tmp.write_bytes(bytes(_vk_b))
             os.replace(_vk_tmp, _vk_p)
             os.chmod(_vk_p, 0o644)
-            print(f"[libvkmanager.so] patched {_vk_cnt} VaultKeeperManager::getInstance entries -> nullptr")
+            print(f"[libvkmanager.so] patched {_vk_cnt} AServiceManager_getService calls -> nullptr")
 
     # Patch SecNfc.apk SamsungExtension.isJdmProductOrKernelDriverExist()Z -> true
     _nfc_p = pr / "system/system/priv-app/SecNfc/SecNfc.apk"
