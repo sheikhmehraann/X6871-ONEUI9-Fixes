@@ -221,10 +221,12 @@ def main() -> int:
         shim_bin = td_path / "libseh_health_shim.so"
         ril_bin = td_path / "libmtkrillog.so"
         sim_bin = td_path / "vendor.samsung.hardware.radio.sim-service"
+        bt_bin = td_path / "vendor.samsung.hardware.bluetooth-service"
         for script, out_p in (
             (HERE / "build_health_shim.py", shim_bin),
             (HERE / "build_ril_sim_kick.py", ril_bin),
             (HERE / "build_seh_radio_sim_hal.py", sim_bin),
+            (HERE / "build_seh_bluetooth_hal.py", bt_bin),
         ):
             r = subprocess.run([sys.executable, str(script), str(out_p)], capture_output=True, text=True)
             if r.returncode != 0:
@@ -238,6 +240,7 @@ def main() -> int:
             shim_bin,
             ril_bin,
             sim_bin,
+            bt_bin,
         ]
         for f in files:
             pr = run(adb + ["push", str(f), f"/data/local/tmp/snap_oneui_pack_work/{f.name}"])

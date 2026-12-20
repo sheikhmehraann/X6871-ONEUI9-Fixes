@@ -166,11 +166,12 @@ static void send_icc_card_status_response(SlotState* st, int32_t serial) {
         AParcel_writeInt32(in_p, 1); // applications.length = 1
         AParcel_writeInt32(in_p, 1); // applications[0] != null
         int32_t app_pos = begin_parcelable(in_p);
-        AParcel_writeInt32(in_p, 2); // appType: APPTYPE_USIM=2
+        int32_t app_type = (uicctype[0] == 'S' && uicctype[1] == 'I' && uicctype[2] == 'M' && uicctype[3] == '\0') ? 1 : 2;
+        AParcel_writeInt32(in_p, app_type); // appType: APPTYPE_SIM=1, APPTYPE_USIM=2
         AParcel_writeInt32(in_p, 5); // appState: APPSTATE_READY=5
         AParcel_writeInt32(in_p, 0); // persoSubstate: UNKNOWN=0
         write_str(in_p, "A0000000871002FFFFFFFF8907090000"); // aidPtr
-        write_str(in_p, "USIM");                             // appLabelPtr
+        write_str(in_p, (app_type == 1) ? "SIM" : "USIM");   // appLabelPtr
         AParcel_writeInt32(in_p, 0); // pin1Replaced
         AParcel_writeInt32(in_p, 3); // pin1: PINSTATE_DISABLED=3
         AParcel_writeInt32(in_p, 3); // pin2: PINSTATE_DISABLED=3

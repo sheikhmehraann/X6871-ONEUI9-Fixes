@@ -803,12 +803,16 @@ def main() -> int:
 
     # Install vendor.samsung.hardware.bluetooth-service (ISehBluetooth/default) so
     # BluetoothManagerService.getSecBTAIDLServiceMockable does not deadlock Settings and BT.
-    bt_hal_builder = HERE / "build_seh_bluetooth_hal.py"
-    if bt_hal_builder.is_file():
+    bt_src = work_dir / "vendor.samsung.hardware.bluetooth-service"
+    bt_hal_builder = work_dir / "build_seh_bluetooth_hal.py"
+    if bt_src.is_file() or bt_hal_builder.is_file():
         bt_bin = sr / "vendor/bin/hw/vendor.samsung.hardware.bluetooth-service"
-        bt_bin.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run([sys.executable, str(bt_hal_builder), str(bt_bin)], check=True)
-        os.chmod(bt_bin, 0o755)
+        if bt_src.is_file():
+            copy_unlink(bt_src, bt_bin, 0o755)
+        else:
+            bt_bin.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run([sys.executable, str(bt_hal_builder), str(bt_bin)], check=True)
+            os.chmod(bt_bin, 0o755)
         ensure_config_line(vfc, r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.bluetooth-service u:object_r:hal_bluetooth_default_exec:s0", r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.bluetooth-service")
         ensure_config_line(vfs, "vendor/bin/hw/vendor.samsung.hardware.bluetooth-service 0 2000 0755", "vendor/bin/hw/vendor.samsung.hardware.bluetooth-service")
 

@@ -302,6 +302,18 @@ python src\stage_and_pack.py --debug-adb
    - `RilMonitor` was killing `com.android.phone` every ~60s with `No Response for GET_VENDOR_CONFIGURATION(10050)` because `ISehRadioNetwork.getVendorSpecificConfiguration` (`tx=11`) had no response handler.
    - Added `REQUEST_NOT_SUPPORTED` (`6`) responses in `handle_net_transact()` for all `ISehRadioNetwork` requests `1..20` and `22..31` with matching parcel arguments (`13744` bytes, rebuilt exit 0). Verified live on DSU: `slot1 net tx=11(2) -> REQUEST_NOT_SUPPORTED rc=0` and `slot2 net tx=11(5) -> REQUEST_NOT_SUPPORTED rc=0`.
 
+## Round 25 (Fix `com.android.phone` startup deadlock, generic SIM/USIM handling, and repack fixed images)
+
+1. **`com.android.phone` startup timeout root cause (`debuggerd` + `logcat`)**:
+   - Live `debuggerd -b` on `com.android.phone` showed its main thread blocked in `CallNotifier.<init>` -> `BluetoothAdapter.getDefaultAdapter()` -> `IBluetoothManager.registerAdapter` because `system_server` (`BluetoothManagerService.getSecBTAIDLServiceMockable`) was stuck in `ServiceManager.waitForService("vendor.samsung.hardware.bluetooth.ISehBluetooth/default")`, which eventually triggered a `system_server` Watchdog reboot back to stock.
+   - This happened on the un-repacked DSU `vendor.img` because `servicemanager` rejects `addService` (`EX_SECURITY` `-3`) even in Permissive mode when `ISehBluetooth/default` and `ISehRadioData/slot1..2` are absent from the boot-time `vendor_service_contexts`.
+
+2. **Packer & generic SIM 1 / SIM 2 HAL fixes (`src/stage_and_pack.py`, `src/apply_snap_oneui_fixes.py`, `src/seh_radio_sim_hal.cpp`)**:
+   - Updated `stage_and_pack.py` to build `vendor.samsung.hardware.bluetooth-service` via `build_seh_bluetooth_hal.py` on the host and push it to `/data/local/tmp/snap_oneui_pack_work/`, and updated `apply_snap_oneui_fixes.py` to install the prebuilt binary cleanly (`copy_unlink` with `0755`).
+   - Updated `seh_radio_sim_hal.cpp` `getIccCardStatus()` to set `appType` (`APPTYPE_SIM=1` vs `APPTYPE_USIM=2`) and `appLabelPtr` dynamically from `vendor.gsm.ril.uicctype` / `.2` while returning `CARDSTATE_ABSENT` (`0`) with `applications.length = 0` when a slot is empty (such as uninserted SIM 2).
+   - Repacked only the three modified images (`system.img`, `system_ext.img`, `vendor.img`) via `stage_and_pack.py --debug-adb --only system,system_ext,vendor` to `/storage/emulated/0/DNA/DNA_ONEUI-SNAP-Out/` (`fsck.erofs` and loop-mount verified, exit `0`, not copied to `/data/gsi/dsu/dsu/`).
+
+
 
 
 
