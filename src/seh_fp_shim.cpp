@@ -319,6 +319,19 @@ struct ScopedAStatusABI {
 static int32_t g_enroll_total = 0;
 
 extern "C" __attribute__((visibility("default")))
+ScopedAStatusABI _ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback10onAcquiredENS3_12AcquiredInfoEi(
+    void* self, int32_t acquiredInfo, int32_t vendorCode) {
+    using fn_t = ScopedAStatusABI (*)(void*, int32_t, int32_t);
+    static fn_t real_fn = nullptr;
+    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "_ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback10onAcquiredENS3_12AcquiredInfoEi");
+    if (acquiredInfo == 6 && vendorCode == 6) {
+        return ScopedAStatusABI{};
+    }
+    if (real_fn) return real_fn(self, acquiredInfo, vendorCode);
+    return ScopedAStatusABI{};
+}
+
+extern "C" __attribute__((visibility("default")))
 ScopedAStatusABI _ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback7onErrorENS3_5ErrorEi(
     void* self, int32_t error, int32_t vendorCode) {
     using fn_t = ScopedAStatusABI (*)(void*, int32_t, int32_t);
