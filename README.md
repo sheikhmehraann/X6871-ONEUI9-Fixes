@@ -474,3 +474,4 @@ python src\stage_and_pack.py --debug-adb
 
 4. **FOD enrollment mask brightness (`src/apply_snap_oneui_fixes.py`)**:
    - Patched `SemUdfpsHelper.getInDisplaySensorArea` in `services.jar` (`classes.dex` @ `0x53FEFE`: `iget v2, mMaxBrightness` -> `const/4 v2, 0`) so `"brightness"` is `0.0` instead of `319.0`. Verified live on DSU: `dumpsys fingerprint` reports `brightness=0.0, nits=FFFFFF, lightColor=525.0`.
+   - Also patched `0x53FF08` (`iget v0, mNits` -> `const/4 v0, 0`, `lightColor=0.0`) so `UdfpsMaskWindow.updateBackgroundColor` uses `0, 0.0, 0.0` instead of `ed000000, 0.0, 0.93`, eliminating the 93% black dim over `FingerprintEnrollActivity` and its scan animation. Verified live on DSU: `BSS_UdfpsMaskWindow: updateBackgroundColor: 0, 0.0, 0.0`, `SIL: 0, 428, 2079`, `X6871FodHbm#99` active, and `gsm.operator.alpha=Jio True5G,`.

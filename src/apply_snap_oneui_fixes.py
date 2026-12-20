@@ -609,6 +609,11 @@ def main() -> int:
                     # Replace iget v2, v1, mMaxBrightness with const/4 v2, 0 (0.0f) so
                     # UdfpsMaskWindow does not apply a 93% black dim (0xed000000) over enroll UI.
                     buf[off_br : off_br + 4] = b"\x12\x02\x00\x00"
+                off_nits = dex_off + 0x53FF08
+                if buf[off_nits : off_nits + 4] == b"\x52\x10\xbe\x71":
+                    # Replace iget v0, v1, mNits with const/4 v0, 0 (lightColor=0.0f) so
+                    # UdfpsMaskWindow alpha stays 0.0 instead of 0.93.
+                    buf[off_nits : off_nits + 4] = b"\x12\x00\x00\x00"
                 off = dex_off + 0x53FF20
                 if buf[off : off + 4] in (b"\x54\x11\xb0\x71", b"\x1a\x01\x00\x00"):
                     buf[off : off + 4] = b"\x1a\x01\xdb\xad"
