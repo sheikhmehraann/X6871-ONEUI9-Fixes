@@ -536,12 +536,14 @@ def main() -> int:
     if hwc_so.is_file():
         hwc_buf = bytearray(hwc_so.read_bytes())
         hwc_off = 0x51F7F
-        hwc_orig = b"OnScreenFingerprintDimLayer\x00"
-        hwc_repl = b"VRI[FP Maskview\x00"
-        if hwc_buf[hwc_off : hwc_off + len(hwc_orig)] == hwc_orig:
-            hwc_buf[hwc_off : hwc_off + len(hwc_repl)] = hwc_repl
+        hwc_origs = (b"OnScreenFingerprintDimLayer\x00", b"VRI[FP Maskview\x00intDimLayer\x00")
+        hwc_repl = b"VRI-Sys2008:com.samsung\x00"
+        if any(hwc_buf[hwc_off : hwc_off + len(o)] == o for o in hwc_origs):
+            hwc_buf[hwc_off : hwc_off + 28] = hwc_repl.ljust(28, b"\x00")
+            hwc_so.unlink()
             hwc_so.write_bytes(hwc_buf)
-            print("[hwcomposer.mtk_common.so] patched FOD HBM layer @ 0x51F7F -> VRI[FP Maskview")
+            os.chmod(hwc_so, 0o644)
+            print("[hwcomposer.mtk_common.so] patched FOD HBM layer @ 0x51F7F -> VRI-Sys2008:com.samsung")
 
     # 11. Disable fabric_crypto (SIGABRT: Not found Fkeymaster service).
     fab_rc = pr / "system/system/etc/init/fabric_crypto.rc"
@@ -1165,6 +1167,14 @@ def main() -> int:
         "ro.product.vendor.name=": "ro.product.vendor.name=m3qxxx",
         "ro.product.vendor.model=": "ro.product.vendor.model=SM-S948B",
         "ro.vendor.build.fingerprint=": f"ro.vendor.build.fingerprint={sam_fp}",
+        "ro.vendor.build.security_patch=": "ro.vendor.build.security_patch=2026-12-05",
+        "ro.vendor.build.date=": "ro.vendor.build.date=Thu Dec  3 11:20:13 KST 2026",
+        "ro.vendor.build.date.utc=": "ro.vendor.build.date.utc=1796264413",
+        "ro.vendor.build.id=": "ro.vendor.build.id=CP2A.260605.016",
+        "ro.vendor.build.version.incremental=": "ro.vendor.build.version.incremental=S948BXXS7BZL3",
+        "ro.vendor.build.version.release=": "ro.vendor.build.version.release=17",
+        "ro.vendor.build.version.release_or_codename=": "ro.vendor.build.version.release_or_codename=17",
+        "ro.vendor.build.version.sdk=": "ro.vendor.build.version.sdk=37",
         "ro.product.bootimage.brand=": "ro.product.bootimage.brand=samsung",
         "ro.product.bootimage.manufacturer=": "ro.product.bootimage.manufacturer=samsung",
         "ro.product.bootimage.device=": "ro.product.bootimage.device=m3q",
@@ -1177,6 +1187,13 @@ def main() -> int:
         "ro.product.odm.name=": "ro.product.odm.name=m3qxxx",
         "ro.product.odm.model=": "ro.product.odm.model=SM-S948B",
         "ro.odm.build.fingerprint=": f"ro.odm.build.fingerprint={sam_fp}",
+        "ro.odm.build.date=": "ro.odm.build.date=Thu Dec  3 11:20:13 KST 2026",
+        "ro.odm.build.date.utc=": "ro.odm.build.date.utc=1796264413",
+        "ro.odm.build.id=": "ro.odm.build.id=CP2A.260605.016",
+        "ro.odm.build.version.incremental=": "ro.odm.build.version.incremental=S948BXXS7BZL3",
+        "ro.odm.build.version.release=": "ro.odm.build.version.release=17",
+        "ro.odm.build.version.release_or_codename=": "ro.odm.build.version.release_or_codename=17",
+        "ro.odm.build.version.sdk=": "ro.odm.build.version.sdk=37",
         "ro.product.board=": "ro.product.board=m3q",
         "nfc.product.support.esim=": "nfc.product.support.esim=0",
         "ro.telephony.sim_slots.count=": "ro.telephony.sim_slots.count=2",
