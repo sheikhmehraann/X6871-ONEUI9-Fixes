@@ -179,15 +179,38 @@ def main() -> int:
         write_text_atomic(map25, "")
         print("[202504.cil] cleared conflicting system_ext mapping")
 
-    # 5b. Disable Qualcomm QTI loc_sys_service on MTK so it does not spin 1s waitForService loops.
+    # 5b. Disable Qualcomm QTI loc_sys_service, perfmond, and perfsdkserver on MTK.
     loc_rc = pr / "system_ext/etc/init/loc_sys_service.rc"
     if loc_rc.is_file():
         loc_txt = read_text(loc_rc)
-        if "    disabled\n" not in loc_txt and "service loc_sys_service " in loc_txt:
-            loc_txt = loc_txt.replace("service loc_sys_service /system_ext/bin/loc_sys_service\n",
+        loc_new = loc_txt.replace("    start loc_sys_service\n", "    # start loc_sys_service\n")
+        if "    disabled\n" not in loc_new and "service loc_sys_service " in loc_new:
+            loc_new = loc_new.replace("service loc_sys_service /system_ext/bin/loc_sys_service\n",
                                       "service loc_sys_service /system_ext/bin/loc_sys_service\n    disabled\n", 1)
-            write_text_atomic(loc_rc, loc_txt)
+        if loc_new != loc_txt:
+            write_text_atomic(loc_rc, loc_new)
             print("[loc_sys_service.rc] disabled QTI loc_sys_service on MTK")
+    perf_rc = pr / "system/system/etc/init/perfmond.rc"
+    if perf_rc.is_file():
+        pt = read_text(perf_rc)
+        if "    disabled\n" not in pt and "service perfmond " in pt:
+            pt = pt.replace("service perfmond /system/bin/perfmond\n",
+                            "service perfmond /system/bin/perfmond\n    disabled\n", 1)
+            write_text_atomic(perf_rc, pt)
+            print("[perfmond.rc] disabled perfmond")
+    for zyg_name in ("init.zygote32.rc", "init.zygote64.rc"):
+        zp = pr / "system/system/etc/init/hw" / zyg_name
+        if zp.is_file():
+            zt = read_text(zp)
+            if "    onrestart restart perfmond\n" in zt:
+                write_text_atomic(zp, zt.replace("    onrestart restart perfmond\n", "    # onrestart restart perfmond\n"))
+    psdk_rc = pr / "system/system/etc/init/perfsdkserver.rc"
+    if psdk_rc.is_file():
+        st = read_text(psdk_rc)
+        st2 = st.replace("    start perfsdkserver", "    # start perfsdkserver").replace("    restart perfsdkserver", "    # restart perfsdkserver")
+        if st2 != st:
+            write_text_atomic(psdk_rc, st2)
+            print("[perfsdkserver.rc] disabled perfsdkserver")
 
     # 6. Patch libvibratorservice.so supports* getSehHal() null-deref calls
     vib_so = pr / "system/system/lib64/libvibratorservice.so"
@@ -999,9 +1022,21 @@ def main() -> int:
                 "<SEC_FLOATING_FEATURE_BATTERY_SUPPORT_HV>TRUE</SEC_FLOATING_FEATURE_BATTERY_SUPPORT_HV>\n"
                 "    <SEC_FLOATING_FEATURE_BATTERY_SUPPORT_PD_HV>TRUE</SEC_FLOATING_FEATURE_BATTERY_SUPPORT_PD_HV>",
             )
+        for _wl_tag in (
+            "SEC_FLOATING_FEATURE_BATTERY_SUPPORT_WIRELESS_HV",
+            "SEC_FLOATING_FEATURE_BATTERY_SUPPORT_WIRELESS_NIGHT_MODE",
+            "SEC_FLOATING_FEATURE_BATTERY_SUPPORT_WIRELESS_TX",
+        ):
+            ff_new = ff_new.replace(f"<{_wl_tag}>TRUE</{_wl_tag}>", f"<{_wl_tag}>FALSE</{_wl_tag}>")
         if ff_new != ff_txt:
             write_text_atomic(ff, ff_new)
-            print("[floating_feature.xml] set AUDIO_NUMBER_OF_SPEAKER=2 and BATTERY_SUPPORT_PD_HV=TRUE")
+            print("[floating_feature.xml] set AUDIO_NUMBER_OF_SPEAKER=2, PD_HV=TRUE, and disabled wireless charging")
+
+    odm_adev = sr / "odm/etc/vconfig/audio/audio_device.xml"
+    ven_adev = sr / "vendor/etc/audio_device.xml"
+    if odm_adev.is_file() and ven_adev.is_file():
+        copy_unlink(odm_adev, ven_adev, 0o644)
+        print("[audio_device.xml] synced odm/etc/vconfig/audio/audio_device.xml (dual_speaker_output) -> vendor/etc/audio_device.xml")
 
     for apc in sorted((sr / "vendor/etc").glob("audio_policy_configuration*.xml")):
         apc_txt = read_text(apc)
@@ -1222,8 +1257,10 @@ def main() -> int:
         "wm density 480 >/dev/null 2>&1\n"
         "if [ \"$(getprop persist.x6871.locknoti_init)\" != \"1\" ]; then\n"
         "  settings put secure lock_screen_show_notifications 1 >/dev/null 2>&1\n"
+        "  settings put system charging_info_always 1 >/dev/null 2>&1\n"
         "  setprop persist.x6871.locknoti_init 1\n"
         "fi\n"
+        "prev_chg=\"0\"\n"
         "if [ \"$(getprop persist.x6871.anr_pkg_disabled)\" != \"1\" ]; then\n"
         "  pm disable com.samsung.android.networkdiagnostic >/dev/null 2>&1\n"
         "  pm disable com.samsung.android.ipsgeofence >/dev/null 2>&1\n"
@@ -1283,6 +1320,13 @@ def main() -> int:
         "      setprop persist.sys.omc_sales_code \"$mcsc\"\n"
         "    fi\n"
         "  fi\n"
+        "  chg=$(cat /sys/class/power_supply/charger/online 2>/dev/null)\n"
+        "  if [ \"$chg\" = \"1\" ] && [ \"$prev_chg\" != \"1\" ]; then\n"
+        "    sleep 2\n"
+        "    echo change > /sys/class/power_supply/charger/uevent 2>/dev/null\n"
+        "    echo change > /sys/class/power_supply/battery/uevent 2>/dev/null\n"
+        "  fi\n"
+        "  prev_chg=\"$chg\"\n"
         "  sleep 1\n"
         "done\n"
     ))
@@ -1514,6 +1558,10 @@ def main() -> int:
                 for l in read_text(prism_rc).splitlines():
                     if "/dev/block/by-name/omr" in l or "mount ext4 /dev/block/by-name/omr" in l:
                         prc_lines.append("# " + l)
+                    elif "ro.omc.changetype DATA_RESET_ON,TRUE" in l:
+                        prc_lines.append(l.replace("DATA_RESET_ON,TRUE", "NONE"))
+                    elif "ro.simbased.changetype NO_DFLT_CSC,OMC" in l:
+                        prc_lines.append(l.replace("NO_DFLT_CSC,OMC", "OMC"))
                     else:
                         prc_lines.append(l)
                 write_text_atomic(prism_rc, "\n".join(prc_lines) + "\n")

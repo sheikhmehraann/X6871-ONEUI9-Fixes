@@ -355,7 +355,8 @@ ScopedAStatusABI _ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCa
             return ScopedAStatusABI(AStatus_newOk());
         }
         if (vendorCode == 3) {
-            if (!g_is_enroll) emit_acquired(self, 7, 1005); // onFingerUp / handleCaptureCompleted
+            if (g_is_enroll) emit_acquired(self, 7, 10003);
+            emit_acquired(self, 7, 1005); // onFingerUp / handleCaptureCompleted
             return ScopedAStatusABI(AStatus_newOk());
         }
         if (vendorCode < 1000 && (g_is_enroll || (vendorCode != 1 && vendorCode != 2))) {
