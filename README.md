@@ -371,3 +371,16 @@ python src\stage_and_pack.py --debug-adb
    - Updated `apply_snap_oneui_fixes.py` and `stage_and_pack.py` to restore `odm/etc/vintf/manifest/fingerprint-default.xml` (V3 AIDL), enable `vendor.fingerprint-default` in `odm/etc/init/fingerprint-default.rc`, install `fp_launcher` + `libseh_fp_shim.so`, and patch `vendor/lib64/hw/hwcomposer.mtk_common.so` at `0x51F7F` (`OnScreenFingerprintDimLayer` -> `VRI[FP Maskview`) for OneUI 9 FOD HBM.
    - Note: Live DSU `servicemanager` rejected `IFingerprint/default` with `VINTF declaration error` because `fingerprint-default.xml` was absent from `/odm/etc/vintf/manifest/` at boot; requires repacked `odm.img` / `vendor.img` boot to activate end-to-end.
 
+## Round 31 (Fix Screen lock & biometrics hang and Face enrollment 95% jump)
+
+1. **Screen lock and biometrics hang (`src/engmode_jni_stub.c`, `src/build_engmode_stub.py`, `src/apply_snap_oneui_fixes.py`)**:
+   - Opening `Screen lock and biometrics` (`ChooseLockGeneric` / `ConfirmDeviceCredentialBaseActivity`) blocked on the UI thread inside `engmode_client_aidl` (`Waiting for service 'vendor.samsung.hardware.security.engmode.ISehEngmode/default'`).
+   - Built a fast-fail `lib.engmodejni.samsung.so` (`13672` bytes) that returns `-1` / `0` / `NULL` immediately without blocking on `ISehEngmode/default`.
+   - Verified live on DSU: `ChooseLockGenericFragment` -> `ConfirmDeviceCredentialBaseActivity` opened in ~`148ms` with zero hang.
+
+2. **Face enrollment 95% default progress (`src/face_enroll_wrapper.cpp`, `src/build_face_wrapper.py`)**:
+   - `FaceEnrollActivity$6.onEnrollmentProgress` in `BiometricSetting.apk` computes `percent = 100 - remaining`. Transsion `face.stock.so` reports `remaining = 5..0`, so the first frame jumped straight to `95%` (`100 - 5`).
+   - Built `face.default.so` (`55640` bytes) from `face_enroll_wrapper.cpp` to scale `remaining` (`5 -> 80`, `4 -> 60`, `3 -> 40`, `2 -> 20`, `1 -> 10`, `0 -> 0`).
+   - Verified live on DSU: `FaceVirtualHalEngine: onEnrollResult(fid=1),(remaining=80)` -> `BSS_FaceEnrollActivity: onEnrollmentProgress : 20`, and enrollment properly waits for a real face instead of finishing in 2 seconds.
+
+

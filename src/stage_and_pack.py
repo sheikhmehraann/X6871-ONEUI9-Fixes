@@ -227,6 +227,8 @@ def main() -> int:
         face_launch_bin = td_path / "face_launcher"
         fp_shim_bin = td_path / "libseh_fp_shim.so"
         fp_launch_bin = td_path / "fp_launcher"
+        engmode_bin = td_path / "lib.engmodejni.samsung.so"
+        face_wrap_bin = td_path / "face.default.so"
         for script, out_args in (
             (HERE / "build_health_shim.py", [str(shim_bin)]),
             (HERE / "build_health_launcher.py", [str(launcher_bin)]),
@@ -235,6 +237,8 @@ def main() -> int:
             (HERE / "build_seh_bluetooth_hal.py", [str(bt_bin)]),
             (HERE / "build_face_shim.py", [str(face_shim_bin), str(face_launch_bin)]),
             (HERE / "build_fp_shim.py", [str(fp_shim_bin), str(fp_launch_bin)]),
+            (HERE / "build_engmode_stub.py", [str(engmode_bin)]),
+            (HERE / "build_face_wrapper.py", [str(face_wrap_bin)]),
         ):
             r = subprocess.run([sys.executable, str(script)] + out_args, capture_output=True, text=True)
             if r.returncode != 0:
@@ -254,8 +258,9 @@ def main() -> int:
             face_launch_bin,
             fp_shim_bin,
             fp_launch_bin,
+            engmode_bin,
+            face_wrap_bin,
             HERE / "face_assets/android.hardware.biometrics.face-service",
-            HERE / "face_assets/face.default.so",
             HERE / "face_assets/face.stock.so",
         ]
         for f in files:

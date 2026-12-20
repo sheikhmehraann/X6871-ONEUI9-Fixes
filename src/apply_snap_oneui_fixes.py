@@ -411,6 +411,12 @@ def main() -> int:
             )
         print("[face] installed face_launcher, libseh_face_shim.so, and Camera2 enrollment bridge")
 
+    engmode_src = work_dir / "lib.engmodejni.samsung.so"
+    engmode_dst = pr / "system/system/lib64/lib.engmodejni.samsung.so"
+    if engmode_src.is_file() and engmode_dst.parent.is_dir():
+        copy_unlink(engmode_src, engmode_dst, 0o644)
+        print("[engmode] installed fast-fail lib.engmodejni.samsung.so")
+
     # Install hyper RC + VINTF XML + vendor_service_contexts
     hyper_rc_src = pvr / "etc/init/hyper-default-sec.rc"
     hyper_xml_src = pvr / "etc/vintf/manifest/hyper-default-sec.xml"
