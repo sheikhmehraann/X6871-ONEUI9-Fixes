@@ -584,44 +584,41 @@ def main() -> int:
         ensure_config_line(sfs, "system/system/etc/init/x6871_fod_overlay.rc 0 0 0644", "system/system/etc/init/x6871_fod_overlay.rc")
         print("[fingerprint] installed libx6871_fod_overlay.so + init RC")
 
-    # 10b. Patch services.jar SemUdfpsHelper.getInDisplaySensorArea so "nits" is "" instead of null
-    # (prevents BiometricSetting FpServiceProviderImpl NPE before updateSensorInfo()).
+    # 10b. Patch services.jar SemUdfpsHelper.getInDisplaySensorArea in-place so "nits" is ""
+    # instead of null (preserves 4-byte ZIP alignment and DEX v041 container header checksum).
     svc_jar = pr / "system/system/framework/services.jar"
     if svc_jar.is_file():
-        import hashlib as _hl, struct as _st, zipfile as _zf, zlib as _zl
-        tmp_jar = svc_jar.with_suffix(".jar.tmp")
-        patched_svc = False
-        with _zf.ZipFile(svc_jar, "r") as zin, _zf.ZipFile(tmp_jar, "w") as zout:
-            for info in zin.infolist():
-                data = zin.read(info.filename)
-                if info.filename == "classes.dex":
-                    buf = bytearray(data)
-                    off = 0x53FF20
-                    if buf[off : off + 4] == b"\x54\x11\xb0\x71":
-                        buf[off : off + 4] = b"\x1a\x01\x00\x00"
-                        buf[12:32] = _hl.sha1(buf[32:]).digest()
-                        _st.pack_into("<I", buf, 8, _zl.adler32(buf[12:]) & 0xFFFFFFFF)
-                        data = bytes(buf)
-                        patched_svc = True
-                zi = _zf.ZipInfo(info.filename, date_time=info.date_time)
-                zi.compress_type = info.compress_type
-                zi.external_attr = info.external_attr
-                zout.writestr(zi, data)
-        if patched_svc:
-            svc_jar.unlink()
-            tmp_jar.rename(svc_jar)
-            os.chmod(svc_jar, 0o644)
-            for oat_name in (
-                "services.art", "services.art.fsv_meta",
-                "services.odex", "services.odex.fsv_meta",
-                "services.vdex", "services.vdex.fsv_meta",
-            ):
-                oat_p = pr / "system/system/framework/oat/arm64" / oat_name
-                if oat_p.exists():
-                    oat_p.unlink()
-            print("[services.jar] patched SemUdfpsHelper nits string + cleared stale oat/services.*")
-        elif tmp_jar.exists():
-            tmp_jar.unlink()
+        import hashlib as _hl, struct as _st, zlib as _zl
+        buf = bytearray(svc_jar.read_bytes())
+        if buf[0:4] == b"PK\x03\x04":
+            comp, = _st.unpack_from("<H", buf, 8)
+            crc_old, csz, usz, nlen, elen = _st.unpack_from("<IIIHH", buf, 14)
+            dex_off = 30 + nlen + elen
+            if buf[30 : 30 + nlen] == b"classes.dex" and comp == 0 and csz == usz:
+                fsz, = _st.unpack_from("<I", buf, dex_off + 32)
+                off = dex_off + 0x53FF20
+                if buf[off : off + 4] == b"\x54\x11\xb0\x71":
+                    buf[off : off + 4] = b"\x1a\x01\x00\x00"
+                    buf[dex_off + 12 : dex_off + 32] = _hl.sha1(buf[dex_off + 32 : dex_off + fsz]).digest()
+                    _st.pack_into("<I", buf, dex_off + 8, _zl.adler32(buf[dex_off + 12 : dex_off + fsz]) & 0xFFFFFFFF)
+                    crc_new = _zl.crc32(buf[dex_off : dex_off + usz]) & 0xFFFFFFFF
+                    _st.pack_into("<I", buf, 14, crc_new)
+                    eocd = buf.rfind(b"PK\x05\x06")
+                    cd_off, = _st.unpack_from("<I", buf, eocd + 16)
+                    if buf[cd_off : cd_off + 4] == b"PK\x01\x02" and _st.unpack_from("<I", buf, cd_off + 16)[0] == crc_old:
+                        _st.pack_into("<I", buf, cd_off + 16, crc_new)
+                        svc_jar.unlink()
+                        svc_jar.write_bytes(buf)
+                        os.chmod(svc_jar, 0o644)
+                        for oat_name in (
+                            "services.art", "services.art.fsv_meta",
+                            "services.odex", "services.odex.fsv_meta",
+                            "services.vdex", "services.vdex.fsv_meta",
+                        ):
+                            oat_p = pr / "system/system/framework/oat/arm64" / oat_name
+                            if oat_p.exists():
+                                oat_p.unlink()
+                        print("[services.jar] patched SemUdfpsHelper nits string in-place + cleared stale oat/services.*")
 
     # 10c. Disable Samsung bootchecker (rescueparty_by_bootchecker R2) so soft reboots
     # and live framework/HAL tests do not reboot DSU back to stock.
