@@ -545,14 +545,16 @@ def main() -> int:
             b"VRI[FP Maskview\x00",
             b"VRI[FP Maskview\x00intDimLayer\x00",
             b"VRI-Sys2008:com.samsung\x00",
+            b"X6871FodHbm\x00",
+            b"[BBQ] X6871FodHbm\x00",
         )
-        hwc_repl = b"X6871FodHbm\x00"
+        hwc_repl = b"[BBQ] X6871FodHbm\x00"
         if any(hwc_buf[hwc_off : hwc_off + len(o)] == o for o in hwc_origs):
             hwc_buf[hwc_off : hwc_off + 28] = hwc_repl.ljust(28, b"\x00")
             hwc_so.unlink()
             hwc_so.write_bytes(hwc_buf)
             os.chmod(hwc_so, 0o644)
-            print("[hwcomposer.mtk_common.so] patched FOD HBM layer @ 0x51F7F -> X6871FodHbm")
+            print("[hwcomposer.mtk_common.so] patched FOD HBM layer @ 0x51F7F -> [BBQ] X6871FodHbm")
 
     fod_overlay_src = work_dir / "libx6871_fod_overlay.so"
     if fod_overlay_src.is_file():
@@ -560,7 +562,7 @@ def main() -> int:
         fod_rc = pr / "system/system/etc/init/x6871_fod_overlay.rc"
         write_text_atomic(
             fod_rc,
-            "service x6871_fod_overlay /system/bin/toybox sleep 99999999\n"
+            "service x6871_fod_overlay /system/bin/sh -c \"while true; do sleep 3600; done\"\n"
             "    class main\n"
             "    user system\n"
             "    group graphics system\n"

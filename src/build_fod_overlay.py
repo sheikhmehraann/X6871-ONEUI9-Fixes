@@ -44,6 +44,7 @@ def main():
             "unsigned int sleep(unsigned int s){return 0;}\n"
             "int pthread_create(unsigned long* t, const void* a, void*(*f)(void*), void* arg){return -1;}\n"
             "int pthread_detach(unsigned long t){return 0;}\n"
+            "int unsetenv(const char* n){return 0;}\n"
             "void* dlopen(const char* f, int m){return 0;}\n"
             "void* dlsym(void* h, const char* s){return 0;}\n",
             encoding="utf-8",
