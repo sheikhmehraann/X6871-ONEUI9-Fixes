@@ -298,5 +298,10 @@ python src\stage_and_pack.py --debug-adb
    - `/data/anr/anr_2026-12-20-14-13-51-989` and `debuggerd` on `com.android.bluetooth` (`22489`) and `system_server` (`11010`) showed `Settings` (`LocalBluetoothManager.getInstance`) and `AdapterService` deadlocked in `IBluetoothManager.registerAdapter` because `BluetoothManagerService.getSecBTAIDLServiceMockable` blocked indefinitely in `waitForService("vendor.samsung.hardware.bluetooth.ISehBluetooth/default")`.
    - Built `vendor.samsung.hardware.bluetooth-service` (`src/seh_bluetooth_hal.cpp`, `src/build_seh_bluetooth_hal.py`, `4224` bytes) implementing `ISehBluetooth` (`writeFile`, `readFile`, `setProperty`, `getProperty`) and wired its VINTF manifest, init RC, and `vendor_service_contexts` (`hal_bluetooth_service`) in `apply_snap_oneui_fixes.py`. Live registration on DSU returned `-3` only because `vendor_service_contexts` is loaded at early boot and requires repacking `vendor.img`.
 
+4. **`ISehRadioNetwork` `RilMonitor` timeout fix (`src/seh_radio_sim_hal.cpp`)**:
+   - `RilMonitor` was killing `com.android.phone` every ~60s with `No Response for GET_VENDOR_CONFIGURATION(10050)` because `ISehRadioNetwork.getVendorSpecificConfiguration` (`tx=11`) had no response handler.
+   - Added `REQUEST_NOT_SUPPORTED` (`6`) responses in `handle_net_transact()` for all `ISehRadioNetwork` requests `1..20` and `22..31` with matching parcel arguments (`13744` bytes, rebuilt exit 0). Verified live on DSU: `slot1 net tx=11(2) -> REQUEST_NOT_SUPPORTED rc=0` and `slot2 net tx=11(5) -> REQUEST_NOT_SUPPORTED rc=0`.
+
+
 
 

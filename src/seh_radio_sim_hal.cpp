@@ -381,6 +381,41 @@ static int32_t handle_net_transact(SlotState* st, uint32_t code, const void* in,
         AParcel_writeInt32(out, 0);
         return 0;
     }
+    if ((code >= 1 && code <= 20) || (code >= 22 && code <= 31)) {
+        int32_t serial = 0;
+        AParcel_readInt32(in, &serial);
+        pthread_mutex_lock(st->lock_words);
+        void* resp = st->net_resp_binder;
+        if (resp) AIBinder_incStrong(resp);
+        pthread_mutex_unlock(st->lock_words);
+        if (resp) {
+            void* in_p = nullptr;
+            if (AIBinder_prepareTransaction(resp, &in_p) == 0 && in_p) {
+                AParcel_writeInt32(in_p, 1);
+                int32_t info_pos = begin_parcelable(in_p);
+                AParcel_writeInt32(in_p, 0);
+                AParcel_writeInt32(in_p, serial);
+                AParcel_writeInt32(in_p, 6); // REQUEST_NOT_SUPPORTED
+                end_parcelable(in_p, info_pos);
+                if (code == 2 || code == 4 || code == 6 || code == 7 || code == 8) {
+                    AParcel_writeInt32(in_p, 0);
+                } else if (code == 3 || code == 5 || code == 9 || code == 10 || code == 11 || code == 14 || code == 15) {
+                    AParcel_writeInt32(in_p, -1); // null array
+                } else if (code == 25 || code == 27) {
+                    AParcel_writeInt32(in_p, 0);
+                    AParcel_writeInt32(in_p, 0);
+                    AParcel_writeInt32(in_p, -1);
+                }
+                uint32_t resp_tx = (code <= 20) ? code : (code - 1);
+                void* out_p = nullptr;
+                int32_t rc = AIBinder_transact(resp, resp_tx, &in_p, &out_p, 1 /* FLAG_ONEWAY */);
+                __android_log_print(4, kTag, "slot%d net tx=%u(%d) -> REQUEST_NOT_SUPPORTED rc=%d",
+                                    st->slot_id + 1, code, serial, rc);
+            }
+            AIBinder_decStrong(resp);
+        }
+        return 0;
+    }
     AParcel_writeInt32(out, 0);
     return 0;
 }
