@@ -43,6 +43,8 @@ def main() -> int:
         tmp = Path(td)
         libc_so = build_stub(tmp, "libc.so", """
 char* strstr(const char* h, const char* n) { return 0; }
+int socket(int d, int t, int p) { return -1; }
+int connect(int s, const void* a, unsigned int l) { return -1; }
 """)
         libdl_so = build_stub(tmp, "libdl.so", """
 void* dlsym(void* h, const char* s) { return 0; }

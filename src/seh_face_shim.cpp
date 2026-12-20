@@ -41,6 +41,8 @@ int open(const char* path, int flags, ...);
 int pipe2(int pipefd[2], int flags);
 long write(int fd, const void* buf, size_t count);
 int close(int fd);
+void* malloc(size_t size);
+void free(void* ptr);
 }
 
 #define RTLD_NEXT ((void*)-1L)
@@ -50,10 +52,54 @@ int close(int fd);
 static const char* kTag = "SEH_FACE_SHIM";
 static const char* kSehFaceDesc = "vendor.samsung.hardware.biometrics.face.ISehFace";
 static const char* kSehSessionDesc = "vendor.samsung.hardware.biometrics.face.ISehSession";
+static const char* kCancelDesc = "android.hardware.biometrics.common.ICancellationSignal";
 
 static void* g_real_iface = nullptr;
 static void* g_seh_face_cls = nullptr;
 static void* g_seh_session_cls = nullptr;
+static void* g_cancel_cls = nullptr;
+
+struct CancelWrapper {
+    void* real_cancel;
+    volatile int canceled;
+};
+
+static void on_destroy_cancel(void* userData) {
+    CancelWrapper* w = (CancelWrapper*)userData;
+    if (w) {
+        if (w->real_cancel) AIBinder_decStrong(w->real_cancel);
+        free(w);
+    }
+}
+
+static int32_t on_cancel_transact(void* binder, uint32_t code, const void* in, void* out) {
+    (void)in;
+    CancelWrapper* w = (CancelWrapper*)AIBinder_getUserData(binder);
+    if (code == 16777215u) {
+        AParcel_writeInt32(out, 0);
+        AParcel_writeInt32(out, 4);
+        return 0;
+    }
+    if (code == 16777214u) {
+        AParcel_writeInt32(out, 0);
+        AParcel_writeString(out, "notfrozen", 9);
+        return 0;
+    }
+    if (code == 1u /* cancel */) {
+        if (w && w->real_cancel && __sync_bool_compare_and_swap(&w->canceled, 0, 1)) {
+            void* rin = nullptr;
+            void* rout = nullptr;
+            if (AIBinder_prepareTransaction(w->real_cancel, &rin) == 0) {
+                AIBinder_transact(w->real_cancel, 1u, &rin, &rout, 0);
+                if (rout) AParcel_delete(rout);
+            }
+        }
+        AParcel_writeInt32(out, 0);
+        return 0;
+    }
+    AParcel_writeInt32(out, 0);
+    return 0;
+}
 
 static void* on_create_passthrough(void* args) { return args; }
 
@@ -114,9 +160,30 @@ static int32_t on_seh_session_transact(void* binder, uint32_t code, const void* 
                                 code, (long long)op_id, aidl_st, cancel_sig);
             AParcel_writeInt32(out, aidl_st);
             if (aidl_st == 0) {
-                AParcel_writeStrongBinder(out, cancel_sig);
+                void* wrapped = nullptr;
+                if (cancel_sig) {
+                    if (!g_cancel_cls) {
+                        g_cancel_cls = AIBinder_Class_define(
+                            kCancelDesc, on_create_passthrough, on_destroy_cancel, on_cancel_transact);
+                    }
+                    CancelWrapper* w = (CancelWrapper*)malloc(sizeof(CancelWrapper));
+                    if (w) {
+                        w->real_cancel = cancel_sig; // takes ownership of cancel_sig ref
+                        w->canceled = 0;
+                        wrapped = AIBinder_new(g_cancel_cls, w);
+                        if (wrapped) AIBinder_markVintfStability(wrapped);
+                    }
+                }
+                if (wrapped) {
+                    AParcel_writeStrongBinder(out, wrapped);
+                    AIBinder_decStrong(wrapped);
+                } else {
+                    AParcel_writeStrongBinder(out, cancel_sig);
+                    if (cancel_sig) AIBinder_decStrong(cancel_sig);
+                }
+            } else if (cancel_sig) {
+                AIBinder_decStrong(cancel_sig);
             }
-            if (cancel_sig) AIBinder_decStrong(cancel_sig);
             return 0;
         }
         case 2u: { // getWrappedData() -> byte[]

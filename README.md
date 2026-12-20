@@ -422,3 +422,21 @@ python src\stage_and_pack.py --debug-adb
 
 
 
+
+## Round 33 (Face Unlock lockscreen crash, FOD touch/HBM overlay, Samsung identity props)
+
+1. **Face Unlock lockscreen error `"If this keeps happening, restart your phone."` (`src/seh_face_shim.cpp`, `src/libseh_face_shim.so`)**:
+   - `tombstone_03` showed `android.hardware.biometrics.face-service` (`pid 1379`) crashing with `SIGABRT` in `aidl::android::hardware::biometrics::face::CancellationSignal::cancel()+20` (`std::__1::future_error: The state of the promise has already been set.`) when `FaceProvider` canceled an already-completed auth session on lockscreen wake, triggering `HAL died` (`errorCode=1`).
+   - Updated `seh_face_shim.cpp` to wrap returned `ICancellationSignal` binders in `CancelWrapper` with an atomic `__sync_bool_compare_and_swap` guard so `cancel()` is forwarded at most once.
+   - Rebuilt `libseh_face_shim.so` (`37216` bytes), bind-mounted live over `/vendor/lib64/libseh_face_shim.so`, and restarted `vendor.face-default` (`pid 29802`). Verified live on DSU across lockscreen sleep/wake cycles and soft reboot: `HAL deaths since last reboot: 0` and `wasSuccessful=true` with no lockscreen error.
+
+2. **FOD touch, HBM timing, and `X6871FodHbm` overlay (`src/seh_fp_shim.cpp`, `src/x6871_fod_overlay.cpp`, `src/build_fod_overlay.py`, `src/apply_snap_oneui_fixes.py`)**:
+   - Goodix `libgf_hal.so` (`CustomizedFingerprintCore`) requires `/proc/gesture_function = "fp1"`, `/proc/fingerprint_status = "1"`, and `IExSessionV2::sendcommand(10, 1)` on active FOD sessions, plus `ISession::onPointerDown`/`onUiReady`/`onPointerUp` from `/dev/input/event5` (`mtk-tpd`, 16x coordinate scale).
+   - Updated `seh_fp_shim.cpp` (`30344` bytes) to hook `ISession` + `IExSessionV2`, toggle the proc/Transsion extension nodes, forward FOD touch events to `ISession`, and signal `@x6871_fod_hbm` (`'1'` on FOD touch down, `'0'` on lift/destroy). Verified live: `GF_HAL` now receives `TOUCH_EVENT_WAIT_FINGER_DOWN` / `UP` and `[postSem]sem value = 1`.
+   - `hwcomposer.mtk_common.so` (`0x51F7F`) previously matched `VRI[FP Maskview`, which stays visible the entire time `FingerprintEnrollActivity` is open and fires `FULL_HBM_SET` before `GF_HAL` starts `gfHbmEventDetectingThread`, leaving HBM stuck on.
+   - Created `x6871_fod_overlay.cpp` + `build_fod_overlay.py` -> `libx6871_fod_overlay.so` (`15904` bytes, preloaded via `/system/bin/toybox sleep 99999999`) to create `SurfaceControl` `X6871FodHbm` (`232x232` at `424, 2075`) hidden by default and toggled via `@x6871_fod_hbm`. Verified live on DSU in `dumpsys SurfaceFlinger` (`Layer [150] X6871FodHbm#150`).
+   - Updated `apply_snap_oneui_fixes.py` to install `libx6871_fod_overlay.so` + `/system/etc/init/x6871_fod_overlay.rc`, switch `hwcomposer.mtk_common.so` (`0x51F7F`) to `X6871FodHbm`, and add Enforcing SELinux rules in `odm_sepolicy.cil` for `hal_fingerprint_default` (`input_device`, `proc`, `shell_202504:unix_stream_socket`). Full end-to-end FOD enrollment requires repacking `system`/`vendor`/`odm` so `hwcomposer` runs with `X6871FodHbm`.
+
+3. **Full Samsung `SM-S948B` (`m3qxxx`) property parity (`src/x6871_samsung_props.sh`)**:
+   - `tr_manifest` (`first_stage_mount` from `vendor_boot`) and `system_dlkm` injected `X6871-IN`, `transsion/tssi`, `BP2A.250605.031.A3`, `Oct 21`, and `ro.tr_build.bom=X6871_H962_CF`.
+   - Added `src/x6871_samsung_props.sh` (installed to `/data/adb/post-fs-data.d/x6871_samsung_props.sh` on DSU) using KSU `resetprop` to override all remaining props to `m3qxxx` / `SM-S948B` / `CP2A.260605.016` / `S948BXXS7BZL3` / `Thu Dec  3 11:20:13 KST 2026` and delete `ro.tr_build.bom`. Verified live on DSU after soft reboot (`stop; sleep 1; start`).

@@ -472,6 +472,10 @@ def main() -> int:
             "(allow rild radio_202504 (binder (call transfer)))",
             "(allow radio_202504 rild (binder (call transfer)))",
             "(allow radio_202504 hal_radio_service (service_manager (find)))",
+            "(allow hal_fingerprint_default input_device (dir (search read open)))",
+            "(allow hal_fingerprint_default input_device (chr_file (read open ioctl)))",
+            "(allow hal_fingerprint_default proc (file (write open getattr)))",
+            "(allow hal_fingerprint_default shell_202504 (unix_stream_socket (connectto)))",
         ):
             if rule not in cil_text:
                 cil_text = cil_text.rstrip() + "\n" + rule + "\n"
@@ -538,16 +542,42 @@ def main() -> int:
         hwc_off = 0x51F7F
         hwc_origs = (
             b"OnScreenFingerprintDimLayer\x00",
+            b"VRI[FP Maskview\x00",
             b"VRI[FP Maskview\x00intDimLayer\x00",
             b"VRI-Sys2008:com.samsung\x00",
         )
-        hwc_repl = b"VRI[FP Maskview\x00"
+        hwc_repl = b"X6871FodHbm\x00"
         if any(hwc_buf[hwc_off : hwc_off + len(o)] == o for o in hwc_origs):
             hwc_buf[hwc_off : hwc_off + 28] = hwc_repl.ljust(28, b"\x00")
             hwc_so.unlink()
             hwc_so.write_bytes(hwc_buf)
             os.chmod(hwc_so, 0o644)
-            print("[hwcomposer.mtk_common.so] patched FOD HBM layer @ 0x51F7F -> VRI[FP Maskview")
+            print("[hwcomposer.mtk_common.so] patched FOD HBM layer @ 0x51F7F -> X6871FodHbm")
+
+    fod_overlay_src = work_dir / "libx6871_fod_overlay.so"
+    if fod_overlay_src.is_file():
+        copy_unlink(fod_overlay_src, pr / "system/system/lib64/libx6871_fod_overlay.so", 0o644)
+        fod_rc = pr / "system/system/etc/init/x6871_fod_overlay.rc"
+        write_text_atomic(
+            fod_rc,
+            "service x6871_fod_overlay /system/bin/toybox sleep 99999999\n"
+            "    class main\n"
+            "    user system\n"
+            "    group graphics system\n"
+            "    seclabel u:r:shell:s0\n"
+            "    setenv LD_PRELOAD /system/lib64/libx6871_fod_overlay.so\n",
+        )
+        os.chmod(fod_rc, 0o644)
+        pfc = pr / "system/system/etc/selinux/plat_file_contexts"
+        sfc = sr / "config/system_file_contexts"
+        sfs = sr / "config/system_fs_config"
+        ensure_config_line(pfc, r"/system/lib64/libx6871_fod_overlay\.so u:object_r:system_lib_file:s0", r"/system/lib64/libx6871_fod_overlay\.so")
+        ensure_config_line(pfc, r"/system/etc/init/x6871_fod_overlay\.rc u:object_r:system_file:s0", r"/system/etc/init/x6871_fod_overlay\.rc")
+        ensure_config_line(sfc, r"/system/system/lib64/libx6871_fod_overlay\.so u:object_r:system_lib_file:s0", r"/system/system/lib64/libx6871_fod_overlay\.so")
+        ensure_config_line(sfc, r"/system/system/etc/init/x6871_fod_overlay\.rc u:object_r:system_file:s0", r"/system/system/etc/init/x6871_fod_overlay\.rc")
+        ensure_config_line(sfs, "system/system/lib64/libx6871_fod_overlay.so 0 0 0644", "system/system/lib64/libx6871_fod_overlay.so")
+        ensure_config_line(sfs, "system/system/etc/init/x6871_fod_overlay.rc 0 0 0644", "system/system/etc/init/x6871_fod_overlay.rc")
+        print("[fingerprint] installed libx6871_fod_overlay.so + init RC")
 
     # 11. Disable fabric_crypto (SIGABRT: Not found Fkeymaster service).
     fab_rc = pr / "system/system/etc/init/fabric_crypto.rc"
