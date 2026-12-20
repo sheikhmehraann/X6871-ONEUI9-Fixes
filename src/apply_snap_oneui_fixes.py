@@ -536,14 +536,18 @@ def main() -> int:
     if hwc_so.is_file():
         hwc_buf = bytearray(hwc_so.read_bytes())
         hwc_off = 0x51F7F
-        hwc_origs = (b"OnScreenFingerprintDimLayer\x00", b"VRI[FP Maskview\x00intDimLayer\x00")
-        hwc_repl = b"VRI-Sys2008:com.samsung\x00"
+        hwc_origs = (
+            b"OnScreenFingerprintDimLayer\x00",
+            b"VRI[FP Maskview\x00intDimLayer\x00",
+            b"VRI-Sys2008:com.samsung\x00",
+        )
+        hwc_repl = b"VRI[FP Maskview\x00"
         if any(hwc_buf[hwc_off : hwc_off + len(o)] == o for o in hwc_origs):
             hwc_buf[hwc_off : hwc_off + 28] = hwc_repl.ljust(28, b"\x00")
             hwc_so.unlink()
             hwc_so.write_bytes(hwc_buf)
             os.chmod(hwc_so, 0o644)
-            print("[hwcomposer.mtk_common.so] patched FOD HBM layer @ 0x51F7F -> VRI-Sys2008:com.samsung")
+            print("[hwcomposer.mtk_common.so] patched FOD HBM layer @ 0x51F7F -> VRI[FP Maskview")
 
     # 11. Disable fabric_crypto (SIGABRT: Not found Fkeymaster service).
     fab_rc = pr / "system/system/etc/init/fabric_crypto.rc"
@@ -768,6 +772,9 @@ def main() -> int:
         ).replace(
             "<SEC_FLOATING_FEATURE_LCD_SUPPORT_MDNIE_HW>TRUE</SEC_FLOATING_FEATURE_LCD_SUPPORT_MDNIE_HW>",
             "<SEC_FLOATING_FEATURE_LCD_SUPPORT_MDNIE_HW>FALSE</SEC_FLOATING_FEATURE_LCD_SUPPORT_MDNIE_HW>",
+        ).replace(
+            "<SEC_FLOATING_FEATURE_BIOAUTH_CONFIG_FINGERPRINT_FEATURES>ultrasonic_display_phone</SEC_FLOATING_FEATURE_BIOAUTH_CONFIG_FINGERPRINT_FEATURES>",
+            "<SEC_FLOATING_FEATURE_BIOAUTH_CONFIG_FINGERPRINT_FEATURES>optical_display_phone</SEC_FLOATING_FEATURE_BIOAUTH_CONFIG_FINGERPRINT_FEATURES>",
         )
         if "SEC_FLOATING_FEATURE_BATTERY_SUPPORT_PD_HV" not in ff_new:
             ff_new = ff_new.replace(
@@ -1257,6 +1264,14 @@ def main() -> int:
             (f"ro.odm_dlkm.build.fingerprint={sam_fp}", "ro.odm_dlkm.build.fingerprint="),
         ):
             ensure_config_line(odm_bp, line, prefix)
+    fstab_p = sr / "vendor/etc/fstab.mt6895"
+    if fstab_p.is_file():
+        ft_lines = read_text(fstab_p).splitlines()
+        ft_new = [("# " + l if "tr_manifest" in l and not l.lstrip().startswith("#") else l) for l in ft_lines]
+        if ft_new != ft_lines:
+            write_text_atomic(fstab_p, "\n".join(ft_new) + "\n")
+            print("[fstab.mt6895] commented out tr_manifest mount lines")
+
     print("[identity] removed tr_manifest import and enforced full SM-S948B / samsung / m3q identity")
 
     print("APPLY_SNAP_DONE")

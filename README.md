@@ -406,16 +406,17 @@ python src\stage_and_pack.py --debug-adb
    - Updated `build_ril_sim_kick.py` (`libmtkrillog.so`, `6984` bytes) to patch `librilfusion.so` immediately on load, hook `radioModem::setRadioPowerResponse` on `err == 54` to call `radioModem::radioStateChangedInd` (`RADIO_OFF = 0`), and periodically emit `radioStateChangedInd` for any slot with an empty `vendor.gsm.ril.uicctype*` so it works on any device regardless of which slot is empty.
    - Verified live on DSU: `RILJ` received `UNSOL_RESPONSE_RADIO_STATE_CHANGED radioStateChanged: OFF [PHONE1]`, and `SimCardMgrActivity` controls (`SIM 1`, `Mobile data`, `More SIM settings`) became enabled.
 
-4. **FOD HBM light (`src/apply_snap_oneui_fixes.py`)**:
-   - `hwcomposer.mtk_common.so` (`0x13ad64..0x13ada4`) checks a 28-byte layer-name prefix (`0x51F7F`) to trigger `FULL_HBM_SET`. Android 17 / OneUI 9 `ViewRootImpl` names the FOD overlay layers `VRI-Sys2008:com.samsung.android.biometrics.app.setting/...` instead of `VRI[FP Maskview`, so `hwcomposer` never fired `FULL_HBM_SET` and `GF_HAL` stayed idle waiting on that uevent.
-   - Updated `apply_snap_oneui_fixes.py` to match either `OnScreenFingerprintDimLayer` or the previously patched `VRI[FP Maskview` string, unlink before writing (avoiding hardlink mutation of `DNA_X6871-Stock-IMGS`), and write `VRI-Sys2008:com.samsung` at `0x51F7F`.
+4. **FOD optical sensor & HBM light (`src/apply_snap_oneui_fixes.py`)**:
+   - `BiometricSetting.apk` (`Utils$Config.<clinit>`) reads `SEC_FLOATING_FEATURE_BIOAUTH_CONFIG_FINGERPRINT_FEATURES` from `/system/etc/floating_feature.xml` and only sets `FP_FEATURE_SENSOR_IS_OPTICAL = true` (which creates `VRI[FP Maskview` and draws the FOD light mask) if the value contains `"optical"`. The donor `SM-S948B` XML had `ultrasonic_display_phone`.
+   - Updated `apply_snap_oneui_fixes.py` to replace `ultrasonic_display_phone` with `optical_display_phone` in `system/system/etc/floating_feature.xml`, and patched `hwcomposer.mtk_common.so` (`0x51F7F`) to match `VRI[FP Maskview` (the exact `BLAST Consumer` layer name `SurfaceFlinger` sends to `hwcomposer` once `FP_FEATURE_SENSOR_IS_OPTICAL` is `true`), unlinking before writing so the hardlinked stock base is untouched.
 
 5. **Remaining non-Samsung identity and security patch properties (`src/apply_snap_oneui_fixes.py`)**:
-   - `getprop` on DSU still showed `ro.vendor.build.security_patch=2026-09-05`, `ro.vendor.build.date` / `ro.odm.build.date` from stock, `ro.product.name=X6871-IN` / `ro.build.fingerprint=samsung/X6871-IN/...` (from `/mnt/vendor/tr_manifest/build.prop`), and `ro.product.system_dlkm.*=transsion/tssi`.
-   - Added `ro.vendor.build.security_patch=2026-12-05`, `ro.vendor.build.date` / `ro.odm.build.date` (`Thu Dec  3 11:20:13 KST 2026`), `CP2A.260605.016` / `S948BXXS7BZL3` / SDK `37`, `ro.product.name_for_attestation=m3qxxx`, and `ro.product.system_dlkm.*` / `ro.system_dlkm.build.fingerprint` overrides to `apply_snap_oneui_fixes.py`.
+   - `getprop` on DSU still showed `ro.vendor.build.security_patch=2026-09-05`, stock `ro.vendor.build.date` / `ro.odm.build.date`, `ro.product.name=X6871-IN` / `ro.build.fingerprint=samsung/X6871-IN/...` (from `/mnt/vendor/tr_manifest/build.prop`), and `ro.product.system_dlkm.*=transsion/tssi`.
+   - Added `ro.vendor.build.security_patch=2026-12-05`, `ro.vendor.build.date` / `ro.odm.build.date` (`Thu Dec  3 11:20:13 KST 2026`), `CP2A.260605.016` / `S948BXXS7BZL3` / SDK `37`, `ro.product.name_for_attestation=m3qxxx`, `ro.product.system_dlkm.*` / `ro.system_dlkm.build.fingerprint` overrides, and commented out `tr_manifest` mount lines in `vendor/etc/fstab.mt6895`.
 
-6. **Repacked fixed images on stock (`src/stage_and_pack.py --debug-adb --only vendor,odm`)**:
+6. **Repacked fixed images on stock (`src/stage_and_pack.py --debug-adb --only system,vendor,odm`)**:
    - Staged clean DNA trees, applied all fixes, recompiled Enforcing SELinux policy (`precompiled_sepolicy`), and packed + loop-mount verified in `/storage/emulated/0/DNA/DNA_ONEUI-SNAP-Out/`:
+     - `system.img` (`7,789,359,104` bytes)
      - `vendor.img` (`975,732,736` bytes)
      - `odm.img` (`946,638,848` bytes)
 
