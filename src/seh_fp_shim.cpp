@@ -54,12 +54,17 @@ static int32_t on_seh_fp_transact(void* binder, uint32_t code, const void* in, v
         AParcel_readInt32(in, &sensor_id);
         AParcel_readInt32(in, &cmd);
         AParcel_readInt32(in, &param);
+        int32_t ret_val = 0;
+        if (cmd == 6) {
+            ret_val = 100040; // STATUS_OK for semGetSensorStatus
+        }
         __android_log_print(ANDROID_LOG_INFO, kTag,
-                            "sehRequest(sensor=%d, cmd=%d, param=%d)", sensor_id, cmd, param);
-        AParcel_writeInt32(out, 0);   // AIDL status OK
-        AParcel_writeInt32(out, 1);   // non-null SehResult
-        AParcel_writeInt32(out, 12);  // parcelable size
-        AParcel_writeInt32(out, 0);   // retValue = 0
+                            "sehRequest(sensor=%d, cmd=%d, param=%d) -> ret=%d",
+                            sensor_id, cmd, param, ret_val);
+        AParcel_writeInt32(out, 0);       // AIDL status OK
+        AParcel_writeInt32(out, 1);       // non-null SehResult
+        AParcel_writeInt32(out, 12);      // parcelable size
+        AParcel_writeInt32(out, ret_val); // retValue
         AParcel_writeByteArray(out, nullptr, -1); // data = null
         return 0;
     }

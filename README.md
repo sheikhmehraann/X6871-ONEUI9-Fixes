@@ -389,5 +389,26 @@ python src\stage_and_pack.py --debug-adb
      - `vendor.img` (`975,732,736` bytes)
      - `odm.img` (`946,638,848` bytes)
 
+## Round 32 (Enforcing SELinux for Face/FOD, FOD `cmd=6` status, SIM Manager empty slot 2, Identity props)
+
+1. **Face Unlock and FOD blocked by Enforcing SELinux (`src/apply_snap_oneui_fixes.py`)**:
+   - On DSU boot, `init` exited `vendor.face-default` and `vendor.fingerprint-default` with status `127` due to Enforcing SELinux `execute_no_trans` denials when `face_launcher` and `fp_launcher` exec'd `android.hardware.biometrics.face-service-real` and `android.hardware.biometrics.fingerprint-service-real`.
+   - Verified live on DSU (`setenforce 0; start vendor.face-default; start vendor.fingerprint-default`): both services started, registered `IFace/default` and `IFingerprint/default`, and Face Unlock authenticated (`onAuthenticated(fid=6)`) on lockscreen wake.
+   - Added `(allow hal_face_default hal_face_default_exec (file (execute execute_no_trans)))` and `(allow hal_fingerprint_default hal_fingerprint_default_exec (file (execute execute_no_trans)))` to `odm/etc/selinux/odm_sepolicy.cil` in `apply_snap_oneui_fixes.py`.
+
+2. **FOD enrollment `"Fingerprint sensor isn't responding"` (`src/seh_fp_shim.cpp`, `src/libseh_fp_shim.so`)**:
+   - `FingerprintEnrollActivity.onCreate` in `BiometricSetting.apk` calls `semGetSensorStatus()` (`sehRequest` `cmd=6`) and shows the error dialog unless `retValue` is `100040` (`STATUS_OK`) or `100041`.
+   - Updated `seh_fp_shim.cpp` so `cmd == 6` returns `retValue = 100040`, rebuilt `libseh_fp_shim.so` (`13104` bytes), bind-mounted it live on DSU, and restarted `vendor.fingerprint-default`.
+   - Verified live on DSU: `FingerprintEnrollActivity` passed `Fingerprint registration help` -> `Register` (`0 %`, `Press your finger inside the circle`) with `GF_HAL` waiting on `FULL_HBM_SET`.
+
+3. **SIM Manager disabled when SIM 2 is absent (`src/build_ril_sim_kick.py`, `src/libmtkrillog.so`)**:
+   - `SimUtilFeature` (`Ly3/i;->p`) in `TelephonyUI.apk` disables all controls in `SimCardMgrActivity` whenever `getRadioStateBySlotId` returns `2` (`RADIO_UNAVAILABLE`) for either slot. When SIM 2 is absent, MTK RIL rejects `RADIO_POWER` with error `54` (`OPERATION_NOT_ALLOWED`) and leaves slot 2 in `RADIO_UNAVAILABLE`.
+   - Updated `build_ril_sim_kick.py` (`libmtkrillog.so`, `6984` bytes) to patch `librilfusion.so` immediately on load, hook `radioModem::setRadioPowerResponse` on `err == 54` to call `radioModem::radioStateChangedInd` (`RADIO_OFF = 0`), and periodically emit `radioStateChangedInd` for any slot with an empty `vendor.gsm.ril.uicctype*` so it works on any device regardless of which slot is empty.
+   - Verified live on DSU: `RILJ` received `UNSOL_RESPONSE_RADIO_STATE_CHANGED radioStateChanged: OFF [PHONE1]`, and `SimCardMgrActivity` controls (`SIM 1`, `Mobile data`, `More SIM settings`) became enabled.
+
+4. **Remaining non-Samsung identity properties (`src/apply_snap_oneui_fixes.py`)**:
+   - `getprop` on DSU still showed `ro.product.name=X6871-IN`, `ro.product.name_for_attestation=X6871-IN`, `ro.build.fingerprint=samsung/X6871-IN/...`, `ro.build.version.base_os=samsung/X6871-IN/...` (from `/mnt/vendor/tr_manifest/build.prop`), plus `ro.product.system_dlkm.*=transsion/tssi` and `ro.system_dlkm.build.fingerprint=transsion/tssi/...`.
+   - Verified live via `/data/adb/ksu/bin/resetprop` on DSU and added `ro.product.name_for_attestation=m3qxxx`, `ro.product.system_dlkm.*`, and `ro.system_dlkm.build.fingerprint` overrides to `odm/etc/build.prop` in `apply_snap_oneui_fixes.py`.
+
 
 

@@ -60,6 +60,8 @@ typedef int (*sim_ind_fn)(uint32_t, int, int, int, const void*, size_t);
 typedef int (*get_icc_resp_fn)(uint32_t, uint32_t, int, int, int, const void*, size_t);
 
 static get_icc_resp_fn g_orig_fn = 0;
+static get_icc_resp_fn g_orig_radio_power_fn = 0;
+static sim_ind_fn g_radio_state_ind = 0;
 
 struct RilAppStatus {
     int32_t app_type;
@@ -106,14 +108,27 @@ static int hook_getIccCardStatusResponse(uint32_t slotId, uint32_t serial, int r
     return g_orig_fn(slotId, serial, rtype, token, err, resp, len);
 }
 
-static int scan_and_patch(uint64_t base, uint64_t start, uint64_t end, uint64_t target) {
+static int hook_setRadioPowerResponse(uint32_t slotId, uint32_t serial, int rtype, int token, int err, const void* resp, size_t len) {
+    int rc = g_orig_radio_power_fn(slotId, serial, rtype, token, err, resp, len);
+    // When a SIM slot is empty, MTK RIL rejects setRadioPower(true) with OPERATION_NOT_ALLOWED (54)
+    // and leaves radioState at RADIO_UNAVAILABLE (2), which locks Samsung SimCardMgrActivity.
+    // Emit RADIO_OFF (0) so Telephony knows the slot is idle rather than unavailable.
+    if (err == 54 && g_radio_state_ind) {
+        int32_t radio_off = 0;
+        g_radio_state_ind(slotId, 1, 0, 0, &radio_off, sizeof(radio_off));
+        __android_log_print(4, "RIL_SIM_KICK", "Emitted RADIO_OFF for empty slot=%u after err=54", slotId);
+    }
+    return rc;
+}
+
+static int scan_and_patch(uint64_t base, uint64_t start, uint64_t end, uint64_t target, uint64_t replacement) {
     int patched = 0;
     for (uint64_t off = start; off < end; off += 8) {
         uint64_t* p = (uint64_t*)(base + off);
         if (*p == target) {
             uint64_t page = ((uint64_t)p) & ~0xFFFULL;
             if (mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE) == 0) {
-                *p = (uint64_t)(void*)hook_getIccCardStatusResponse;
+                *p = replacement;
                 patched++;
             }
         }
@@ -123,7 +138,6 @@ static int scan_and_patch(uint64_t base, uint64_t start, uint64_t end, uint64_t 
 
 static void* kick_thread(void* arg) {
     (void)arg;
-    sleep(3);
     void* h = dlopen("librilfusion.so", RTLD_NOW | RTLD_NOLOAD);
     if (!h) h = dlopen("/vendor/lib64/librilfusion.so", RTLD_NOW);
     if (!h) return 0;
@@ -135,17 +149,41 @@ static void* kick_thread(void* arg) {
         if (dladdr(sym, &info) != 0 && info.dli_fbase) {
             uint64_t base = (uint64_t)info.dli_fbase;
             uint64_t target = (uint64_t)sym;
-            scan_and_patch(base, 0x12c000, 0x12fd00, target);
-            scan_and_patch(base, 0x134000, 0x135cb8, target);
+            scan_and_patch(base, 0x12c000, 0x12fd00, target, (uint64_t)(void*)hook_getIccCardStatusResponse);
+            scan_and_patch(base, 0x134000, 0x135cb8, target, (uint64_t)(void*)hook_getIccCardStatusResponse);
+        }
+    }
+
+    g_radio_state_ind = (sim_ind_fn)dlsym(h, "_ZN10radioModem20radioStateChangedIndEjii9RIL_ErrnoPKvm");
+    void* rp_sym = dlsym(h, "_ZN10radioModem21setRadioPowerResponseEjjii9RIL_ErrnoPKvm");
+    if (rp_sym && g_radio_state_ind) {
+        g_orig_radio_power_fn = (get_icc_resp_fn)rp_sym;
+        Dl_info info;
+        if (dladdr(rp_sym, &info) != 0 && info.dli_fbase) {
+            uint64_t base = (uint64_t)info.dli_fbase;
+            uint64_t target = (uint64_t)rp_sym;
+            scan_and_patch(base, 0x12c000, 0x12fd00, target, (uint64_t)(void*)hook_setRadioPowerResponse);
+            scan_and_patch(base, 0x134000, 0x135cb8, target, (uint64_t)(void*)hook_setRadioPowerResponse);
         }
     }
 
     sim_ind_fn ind = (sim_ind_fn)dlsym(h, "_ZN8radioSim19simStatusChangedIndEjii9RIL_ErrnoPKvm");
-    if (ind) {
-        for (int i = 0; i < 3; i++) {
-            sleep(3);
+    for (int i = 0; i < 6; i++) {
+        sleep(3);
+        if (ind) {
             ind(0, 1, 0, 0, 0, 0);
             ind(1, 1, 0, 0, 0, 0);
+        }
+        if (g_radio_state_ind) {
+            for (uint32_t s = 0; s < 2; s++) {
+                char u[92];
+                u[0] = 0;
+                __system_property_get(s == 0 ? "vendor.gsm.ril.uicctype" : "vendor.gsm.ril.uicctype.2", u);
+                if (u[0] == '\0') {
+                    int32_t radio_off = 0;
+                    g_radio_state_ind(s, 1, 0, 0, &radio_off, sizeof(radio_off));
+                }
+            }
         }
     }
     return 0;
