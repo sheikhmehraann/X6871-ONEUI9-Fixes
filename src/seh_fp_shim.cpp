@@ -324,7 +324,10 @@ ScopedAStatusABI _ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCa
     using fn_t = ScopedAStatusABI (*)(void*, int32_t, int32_t);
     static fn_t real_fn = nullptr;
     if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "_ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback10onAcquiredENS3_12AcquiredInfoEi");
-    if (acquiredInfo == 6 && vendorCode == 6) {
+    if (acquiredInfo == 6 &&
+        vendorCode != 1 && vendorCode != 2 && vendorCode != 3 &&
+        vendorCode != 18 && vendorCode != 20 && vendorCode < 1000) {
+        __android_log_print(ANDROID_LOG_INFO, kTag, "BpSessionCallback::onAcquired suppressed vendor=%d", vendorCode);
         return ScopedAStatusABI{};
     }
     if (real_fn) return real_fn(self, acquiredInfo, vendorCode);
