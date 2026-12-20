@@ -683,6 +683,8 @@ def main() -> int:
         wifi_rules = [
             "(allow system_server wifi_log_prop (property_service (set)))",
             "(allow system_server wifi_log_prop (file (read getattr map open)))",
+            "(allow system_app logpersistd_logging_prop (property_service (set)))",
+            "(allow system_app logpersistd_logging_prop (file (read getattr map open)))",
         ]
         for r in wifi_rules:
             if r not in cil_lines:
