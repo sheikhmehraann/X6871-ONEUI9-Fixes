@@ -293,7 +293,10 @@ python src\stage_and_pack.py --debug-adb
    - `dumpsys SurfaceFlinger` showed `DisplayColorSetting: Unmanaged`, which prevented `ColorDisplayService` from switching `Current color mode` (`ColorMode::NATIVE` / `SRGB` / `DISPLAY_P3`), while `NightDisplay` (`Eye Comfort`) applied `colorTransformMatrix`.
    - Added `ro.surface_flinger.use_color_management=true` and `ro.surface_flinger.has_wide_color_display=true` to `system/system/build.prop` and updated `x6871_display_bridge.sh` to invoke `service call color_display 7` (`setNightDisplayActivated`) and `9` (`setNightDisplayColorTemperature`) directly alongside `settings put secure`.
 
-3. **KnoxGuard removal (`src/apply_snap_oneui_fixes.py`)**:
-   - Removed `/system/system/priv-app/KnoxGuard/KnoxGuard.apk` (and bind-mounted an empty directory over `/system/priv-app/KnoxGuard` live on DSU) to eliminate the 75s `IKnoxGuardManager` binder stall and `ISehKg30/default` 1s `waitForService` loop.
+3. **KnoxGuard `8135` lock screen and `ISehBluetooth` Settings ANR fix (`src/seh_bluetooth_hal.cpp`, `src/build_seh_bluetooth_hal.py`, `src/apply_snap_oneui_fixes.py`)**:
+   - Bind-mounting `/system/priv-app/KnoxGuard` away triggered `KeyguardSecSecurityContainer: showSecurityScreen(KNOXGUARD)` (error `8135`) because `KnoxGuard30Service` in `services.jar` saw `knox.kg.state=Error`. Reverted `KnoxGuard.apk` removal in `apply_snap_oneui_fixes.py` and cleared `8135` live with `setprop knox.kg.state Completed` + `SystemUI` restart.
+   - `/data/anr/anr_2026-12-20-14-13-51-989` and `debuggerd` on `com.android.bluetooth` (`22489`) and `system_server` (`11010`) showed `Settings` (`LocalBluetoothManager.getInstance`) and `AdapterService` deadlocked in `IBluetoothManager.registerAdapter` because `BluetoothManagerService.getSecBTAIDLServiceMockable` blocked indefinitely in `waitForService("vendor.samsung.hardware.bluetooth.ISehBluetooth/default")`.
+   - Built `vendor.samsung.hardware.bluetooth-service` (`src/seh_bluetooth_hal.cpp`, `src/build_seh_bluetooth_hal.py`, `4224` bytes) implementing `ISehBluetooth` (`writeFile`, `readFile`, `setProperty`, `getProperty`) and wired its VINTF manifest, init RC, and `vendor_service_contexts` (`hal_bluetooth_service`) in `apply_snap_oneui_fixes.py`. Live registration on DSU returned `-3` only because `vendor_service_contexts` is loaded at early boot and requires repacking `vendor.img`.
+
 
 

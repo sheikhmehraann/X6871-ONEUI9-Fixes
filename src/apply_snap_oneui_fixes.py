@@ -801,6 +801,45 @@ def main() -> int:
             ensure_config_line(vsc, "vendor.samsung.hardware.radio.data.ISehRadioData/slot2\tu:object_r:hal_radio_service:s0", "vendor.samsung.hardware.radio.data.ISehRadioData/slot2")
         print("[radio] installed libmtkrillog.so + ISehRadioSim/ISehRadioNetwork/ISehRadioData HAL + VINTF + init RC")
 
+    # Install vendor.samsung.hardware.bluetooth-service (ISehBluetooth/default) so
+    # BluetoothManagerService.getSecBTAIDLServiceMockable does not deadlock Settings and BT.
+    bt_hal_builder = HERE / "build_seh_bluetooth_hal.py"
+    if bt_hal_builder.is_file():
+        bt_bin = sr / "vendor/bin/hw/vendor.samsung.hardware.bluetooth-service"
+        bt_bin.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([sys.executable, str(bt_hal_builder), str(bt_bin)], check=True)
+        os.chmod(bt_bin, 0o755)
+        ensure_config_line(vfc, r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.bluetooth-service u:object_r:hal_bluetooth_default_exec:s0", r"/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.bluetooth-service")
+        ensure_config_line(vfs, "vendor/bin/hw/vendor.samsung.hardware.bluetooth-service 0 2000 0755", "vendor/bin/hw/vendor.samsung.hardware.bluetooth-service")
+
+        bt_rc = sr / "vendor/etc/init/seh-bluetooth.rc"
+        write_text_atomic(bt_rc, (
+            "service vendor.seh-bluetooth /vendor/bin/hw/vendor.samsung.hardware.bluetooth-service\n"
+            "    class hal\n"
+            "    user bluetooth\n"
+            "    group bluetooth\n"
+        ))
+        ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/init/seh-bluetooth\.rc u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/init/seh-bluetooth\.rc")
+        ensure_config_line(vfs, "vendor/etc/init/seh-bluetooth.rc 0 0 0644", "vendor/etc/init/seh-bluetooth.rc")
+
+        bt_xml = sr / "vendor/etc/vintf/manifest/seh-bluetooth.xml"
+        bt_xml.parent.mkdir(parents=True, exist_ok=True)
+        write_text_atomic(bt_xml, (
+            '<manifest version="1.0" type="device">\n'
+            '    <hal format="aidl">\n'
+            '        <name>vendor.samsung.hardware.bluetooth</name>\n'
+            '        <version>1</version>\n'
+            '        <fqname>ISehBluetooth/default</fqname>\n'
+            '    </hal>\n'
+            '</manifest>\n'
+        ))
+        ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/vintf/manifest/seh-bluetooth\.xml u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/vintf/manifest/seh-bluetooth\.xml")
+        ensure_config_line(vfs, "vendor/etc/vintf/manifest/seh-bluetooth.xml 0 0 0644", "vendor/etc/vintf/manifest/seh-bluetooth.xml")
+
+        if vsc.is_file():
+            ensure_config_line(vsc, "vendor.samsung.hardware.bluetooth.ISehBluetooth/default\tu:object_r:hal_bluetooth_service:s0", "vendor.samsung.hardware.bluetooth.ISehBluetooth/default")
+        print("[bluetooth] installed ISehBluetooth/default HAL + VINTF + init RC")
+
     # Install display_bridge daemon to sync OneUI Eye Comfort, Screen Mode, and Refresh Rate
     # with Android ColorDisplayManager and DisplayModeDirector.
     db_sh = pr / "system/system/bin/x6871_display_bridge.sh"
@@ -945,12 +984,6 @@ def main() -> int:
         ensure_config_line(sys_bp, "ro.surface_flinger.use_color_management=true", "ro.surface_flinger.use_color_management=")
         ensure_config_line(sys_bp, "ro.surface_flinger.has_wide_color_display=true", "ro.surface_flinger.has_wide_color_display=")
     print("[carrier] installed encoded customer_carrier_feature.json (ADD_5GONLY) + persist.radio.def_network=26,26")
-
-    # Disable KnoxGuard to prevent 75s IKnoxGuardManager binder stalls and ISehKg30 waitForService loops
-    kg_apk = pr / "system/system/priv-app/KnoxGuard/KnoxGuard.apk"
-    if kg_apk.is_file():
-        kg_apk.unlink()
-        print("[KnoxGuard] removed KnoxGuard.apk to eliminate IKnoxGuardManager / ISehKg30 binder stalls")
 
     # Full Samsung identity in vendor/build.prop and odm/etc/build.prop
     sam_fp = "samsung/m3qxxx/m3q:17/CP2A.260605.016/S948BXXS7BZL3:user/release-keys"
