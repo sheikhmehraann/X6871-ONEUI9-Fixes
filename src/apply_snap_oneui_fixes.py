@@ -762,6 +762,7 @@ def main() -> int:
                     out.append("    mkdir /data/DownFilters 0775 system system")
                     out.append("    mkdir /data/DownFilters/MyFilter 0775 system system")
                     out.append("    restorecon_recursive /data/DownFilters")
+                    out.append("    exec - root root -- /system/bin/restorecon -RF /data/DownFilters")
                     changed = True
                 if not any(l.strip().startswith("mkdir /efs/imei ") for l in lines):
                     out.append("    mkdir /efs/imei 0775 radio system")
@@ -770,6 +771,10 @@ def main() -> int:
                     out.append("    chmod 0664 /efs/imei/mps_code.dat")
                     changed = True
             if line.strip() == "on property:sys.boot_completed=1":
+                if not any("ril.halservice.registered.slot1" in l for l in lines):
+                    out.append("    setprop ril.halservice.registered.slot1 true")
+                    out.append("    setprop ril.halservice.registered.slot2 true")
+                    changed = True
                 if not has_dpi:
                     out.append("    exec_background - system system -- /system/bin/wm density 480")
                     changed = True
@@ -1375,6 +1380,10 @@ def main() -> int:
     # Label /data/DownFilters as system_app_data_file so FilterProvider (uid=1000) can list/write it.
     if pfc.is_file():
         ensure_config_line(pfc, r"/data/DownFilters(/.*)? u:object_r:system_app_data_file:s0", r"/data/DownFilters")
+    # Label persist.sys.csc_status as radio_prop so com.android.phone (radio) can set it without crashing.
+    ppc = pr / "system/system/etc/selinux/plat_property_contexts"
+    if ppc.is_file():
+        ensure_config_line(ppc, "persist.sys.csc_status\tu:object_r:radio_prop:s0", "persist.sys.csc_status")
 
     # Populate /optics and /prism/etc from unpacked HOME_CSC_OXM (55+ global regions) so scs/OMCAgent
     # sets ro.csc.*, countryiso, and global carrier/IMS/GamingHub/Themes/Bixby/AI configs.
