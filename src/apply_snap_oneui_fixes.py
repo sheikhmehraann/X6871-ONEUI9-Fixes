@@ -475,6 +475,8 @@ def main() -> int:
             "(allow hal_fingerprint_default input_device (dir (search read open)))",
             "(allow hal_fingerprint_default input_device (chr_file (read open ioctl)))",
             "(allow hal_fingerprint_default proc (file (write open getattr)))",
+            "(allow hal_fingerprint_default proc_fingerprint_status (file (read write open getattr)))",
+            "(allow hal_fingerprint_default proc_gesture_function (file (read write open getattr)))",
             "(allow hal_fingerprint_default shell_202504 (unix_stream_socket (connectto)))",
         ):
             if rule not in cil_text:
@@ -581,6 +583,45 @@ def main() -> int:
         ensure_config_line(sfs, "system/system/lib64/libx6871_fod_overlay.so 0 0 0644", "system/system/lib64/libx6871_fod_overlay.so")
         ensure_config_line(sfs, "system/system/etc/init/x6871_fod_overlay.rc 0 0 0644", "system/system/etc/init/x6871_fod_overlay.rc")
         print("[fingerprint] installed libx6871_fod_overlay.so + init RC")
+
+    # 10b. Patch services.jar SemUdfpsHelper.getInDisplaySensorArea so "nits" is "" instead of null
+    # (prevents BiometricSetting FpServiceProviderImpl NPE before updateSensorInfo()).
+    svc_jar = pr / "system/system/framework/services.jar"
+    if svc_jar.is_file():
+        import hashlib as _hl, struct as _st, zipfile as _zf, zlib as _zl
+        tmp_jar = svc_jar.with_suffix(".jar.tmp")
+        patched_svc = False
+        with _zf.ZipFile(svc_jar, "r") as zin, _zf.ZipFile(tmp_jar, "w") as zout:
+            for info in zin.infolist():
+                data = zin.read(info.filename)
+                if info.filename == "classes.dex":
+                    buf = bytearray(data)
+                    off = 0x53FF20
+                    if buf[off : off + 4] == b"\x54\x11\xb0\x71":
+                        buf[off : off + 4] = b"\x1a\x01\x00\x00"
+                        buf[12:32] = _hl.sha1(buf[32:]).digest()
+                        _st.pack_into("<I", buf, 8, _zl.adler32(buf[12:]) & 0xFFFFFFFF)
+                        data = bytes(buf)
+                        patched_svc = True
+                zi = _zf.ZipInfo(info.filename, date_time=info.date_time)
+                zi.compress_type = info.compress_type
+                zi.external_attr = info.external_attr
+                zout.writestr(zi, data)
+        if patched_svc:
+            svc_jar.unlink()
+            tmp_jar.rename(svc_jar)
+            os.chmod(svc_jar, 0o644)
+            for oat_name in (
+                "services.art", "services.art.fsv_meta",
+                "services.odex", "services.odex.fsv_meta",
+                "services.vdex", "services.vdex.fsv_meta",
+            ):
+                oat_p = pr / "system/system/framework/oat/arm64" / oat_name
+                if oat_p.exists():
+                    oat_p.unlink()
+            print("[services.jar] patched SemUdfpsHelper nits string + cleared stale oat/services.*")
+        elif tmp_jar.exists():
+            tmp_jar.unlink()
 
     # 11. Disable fabric_crypto (SIGABRT: Not found Fkeymaster service).
     fab_rc = pr / "system/system/etc/init/fabric_crypto.rc"

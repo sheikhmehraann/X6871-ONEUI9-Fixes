@@ -445,7 +445,7 @@ python src\stage_and_pack.py --debug-adb
    - Verified live on DSU (`mtk-tpd` on `/dev/input/event4` + `SurfaceControl::getSurface` `[BBQ] X6871FodHbm`): `SEH_FP_SHIM` fired `onPointerDown`/`onUiReady`, `X6871_FOD_OVERLAY` showed `X6871FodHbm`, `GF_HAL` caught `FULL_HBM_SET` (`hbm event handler thread ret = 1`), and the kernel switched `panel_hbm_set_cmdq en=1`.
    - Updated `x6871_fod_overlay.rc` in `apply_snap_oneui_fixes.py` to launch `/system/bin/sh -c "LD_PRELOAD=/system/lib64/libx6871_fod_overlay.so exec ..."` (avoiding `AT_SECURE` stripping `LD_PRELOAD` on `init -> shell` transition) and restart `vendor.ril-daemon-mtk` when `init.svc.zygote=restarting` so SIM 1 survives soft reboots.
 
-4. **Repacked fixed images on stock (`src/stage_and_pack.py --debug-adb --only system,vendor`)**:
-   - Staged clean DNA trees, applied all fixes, recompiled Enforcing SELinux policy (`precompiled_sepolicy`), and packed + loop-mount verified in `/storage/emulated/0/DNA/DNA_ONEUI-SNAP-Out/`:
-     - `system.img` (`7,789,371,392` bytes)
-     - `vendor.img` (`975,745,024` bytes)
+4. **FOD SELinux proc nodes & `services.jar` `nits` fix (`src/apply_snap_oneui_fixes.py`)**:
+   - Kernel `/proc/fingerprint_status` and `/proc/gesture_function` are labeled `proc_fingerprint_status` and `proc_gesture_function`, so Enforcing SELinux blocked `hal_fingerprint_default` from enabling `goodix_ts` `EV_KEY 195` (`KEY_GOODIX_FOD`) that `libgf_hal.so` (`gfFingerTouchEventDetectingThread`) waits on. Added explicit allow rules for both types in `odm_sepolicy.cil`.
+   - `SemUdfpsHelper.getInDisplaySensorArea` in `services.jar` passed `nits=null`, causing `FpServiceProviderImpl.getFingerprintSensorInfo` in `BiometricSetting.apk` to throw a `NullPointerException` on `nits.toLowerCase()` before `updateSensorInfo()`, which pinned the FOD circle at `y=2436`. Patched `services.jar` (`classes.dex` @ `0x53FF20`: `iget-object v1, mBrightnessColor` -> `const-string v1, ""`) and removed stale `system/framework/oat/arm64/services.*` so `updateSensorInfo()` places the FOD circle at the physical sensor `(540, 2190)`.
+   - Repacked fixed `system.img` and `odm.img` on stock (`src/stage_and_pack.py --debug-adb --only system,odm`).
