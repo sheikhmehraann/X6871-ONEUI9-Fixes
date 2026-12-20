@@ -757,6 +757,10 @@ def main() -> int:
             "    class hal\n"
             "    user radio\n"
             "    group radio\n"
+            "\n"
+            "on property:init.svc.vendor.seh-radio-sim=running\n"
+            "    setprop ril.halservice.registered.slot1 true\n"
+            "    setprop ril.halservice.registered.slot2 true\n"
         ))
         ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/init/seh-radio-sim\.rc u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/init/seh-radio-sim\.rc")
         ensure_config_line(vfs, "vendor/etc/init/seh-radio-sim.rc 0 0 0644", "vendor/etc/init/seh-radio-sim.rc")
@@ -777,6 +781,12 @@ def main() -> int:
             '        <fqname>ISehRadioNetwork/slot1</fqname>\n'
             '        <fqname>ISehRadioNetwork/slot2</fqname>\n'
             '    </hal>\n'
+            '    <hal format="aidl">\n'
+            '        <name>vendor.samsung.hardware.radio.data</name>\n'
+            '        <version>2</version>\n'
+            '        <fqname>ISehRadioData/slot1</fqname>\n'
+            '        <fqname>ISehRadioData/slot2</fqname>\n'
+            '    </hal>\n'
             '</manifest>\n'
         ))
         ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/vintf/manifest/seh-radio-sim\.xml u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/vintf/manifest/seh-radio-sim\.xml")
@@ -787,7 +797,9 @@ def main() -> int:
             ensure_config_line(vsc, "vendor.samsung.hardware.radio.sim.ISehRadioSim/slot2\tu:object_r:hal_radio_service:s0", "vendor.samsung.hardware.radio.sim.ISehRadioSim/slot2")
             ensure_config_line(vsc, "vendor.samsung.hardware.radio.network.ISehRadioNetwork/slot1\tu:object_r:hal_radio_service:s0", "vendor.samsung.hardware.radio.network.ISehRadioNetwork/slot1")
             ensure_config_line(vsc, "vendor.samsung.hardware.radio.network.ISehRadioNetwork/slot2\tu:object_r:hal_radio_service:s0", "vendor.samsung.hardware.radio.network.ISehRadioNetwork/slot2")
-        print("[radio] installed libmtkrillog.so + ISehRadioSim/ISehRadioNetwork HAL + VINTF + init RC")
+            ensure_config_line(vsc, "vendor.samsung.hardware.radio.data.ISehRadioData/slot1\tu:object_r:hal_radio_service:s0", "vendor.samsung.hardware.radio.data.ISehRadioData/slot1")
+            ensure_config_line(vsc, "vendor.samsung.hardware.radio.data.ISehRadioData/slot2\tu:object_r:hal_radio_service:s0", "vendor.samsung.hardware.radio.data.ISehRadioData/slot2")
+        print("[radio] installed libmtkrillog.so + ISehRadioSim/ISehRadioNetwork/ISehRadioData HAL + VINTF + init RC")
 
     # Install display_bridge daemon to sync OneUI Eye Comfort, Screen Mode, and Refresh Rate
     # with Android ColorDisplayManager and DisplayModeDirector.
@@ -815,18 +827,20 @@ def main() -> int:
         "  if [ \"$blf\" != \"$prev_blf\" ] || [ \"$op\" != \"$prev_op\" ]; then\n"
         "    if [ \"$blf\" = \"1\" ]; then\n"
         "      settings put secure night_display_activated 1\n"
+        "      service call color_display 7 i32 1 >/dev/null 2>&1\n"
         "      case \"$op\" in\n"
-        "        [0-9]|10) temp=$((4500 - op * 230)); settings put secure night_display_color_temperature \"$temp\" ;;\n"
+        "        [0-9]|10) temp=$((4500 - op * 230)); settings put secure night_display_color_temperature \"$temp\"; service call color_display 9 i32 \"$temp\" >/dev/null 2>&1 ;;\n"
         "      esac\n"
         "    elif [ \"$blf\" = \"0\" ]; then\n"
         "      settings put secure night_display_activated 0\n"
+        "      service call color_display 7 i32 0 >/dev/null 2>&1\n"
         "    fi\n"
         "    prev_blf=\"$blf\"; prev_op=\"$op\"\n"
         "  fi\n"
         "  if [ \"$sm\" != \"$prev_sm\" ]; then\n"
-        "    if [ \"$sm\" = \"4\" ]; then\n"
+        "    if [ \"$sm\" = \"4\" ] || [ \"$sm\" = \"1\" ] || [ \"$sm\" = \"2\" ]; then\n"
         "      service call color_display 18 i32 2 >/dev/null 2>&1\n"
-        "    elif [ \"$sm\" = \"3\" ]; then\n"
+        "    elif [ \"$sm\" = \"3\" ] || [ \"$sm\" = \"0\" ]; then\n"
         "      service call color_display 18 i32 0 >/dev/null 2>&1\n"
         "    fi\n"
         "    prev_sm=\"$sm\"\n"
@@ -928,7 +942,15 @@ def main() -> int:
         ensure_config_line(sys_bp, "persist.sys.nw_path=/system/etc/carrier", "persist.sys.nw_path=")
         ensure_config_line(sys_bp, "mdc.system.nw_path=/system/etc/carrier", "mdc.system.nw_path=")
         ensure_config_line(sys_bp, "persist.sys.matched_code=UKN", "persist.sys.matched_code=")
+        ensure_config_line(sys_bp, "ro.surface_flinger.use_color_management=true", "ro.surface_flinger.use_color_management=")
+        ensure_config_line(sys_bp, "ro.surface_flinger.has_wide_color_display=true", "ro.surface_flinger.has_wide_color_display=")
     print("[carrier] installed encoded customer_carrier_feature.json (ADD_5GONLY) + persist.radio.def_network=26,26")
+
+    # Disable KnoxGuard to prevent 75s IKnoxGuardManager binder stalls and ISehKg30 waitForService loops
+    kg_apk = pr / "system/system/priv-app/KnoxGuard/KnoxGuard.apk"
+    if kg_apk.is_file():
+        kg_apk.unlink()
+        print("[KnoxGuard] removed KnoxGuard.apk to eliminate IKnoxGuardManager / ISehKg30 binder stalls")
 
     # Full Samsung identity in vendor/build.prop and odm/etc/build.prop
     sam_fp = "samsung/m3qxxx/m3q:17/CP2A.260605.016/S948BXXS7BZL3:user/release-keys"

@@ -283,3 +283,17 @@ python src\stage_and_pack.py --debug-adb
 4. **Lockscreen PIN / Keyboard lag investigation (`src/apply_snap_oneui_fixes.py`)**:
    - Live `logcat` during `ChooseLockGeneric` / `ChooseLockPassword` showed `system_server` binder stalls (`IKnoxGuardManager` 75211ms, `ISehKg30/default` and `ISehVaultKeeper/default` 1s `waitForService` loops) and `loc_sys_service` spinning every 1s waiting for Qualcomm `vendor.qti.gnss.ILocAidlGnss/default`. Disabled `loc_sys_service` in `system_ext/etc/init/loc_sys_service.rc` (`disabled`) and stopped it live on DSU.
 
+## Round 24 (`ISehRadioData`, SurfaceFlinger color management, and KnoxGuard removal)
+
+1. **`ISehRadioData` HAL and `ril.halservice.registered` (`src/seh_radio_sim_hal.cpp`, `src/apply_snap_oneui_fixes.py`)**:
+   - `SEM_RILJ` logged `getSehRadioServiceProxy: SEH_DATA for slot1 is disabled` and `PhoneSwitcherForMultiSim: DDS change failed`, while `com.sec.phone` (`RILS`) polled `ril.halservice.registered.slot1 : false` every 500ms.
+   - Added `vendor.samsung.hardware.radio.data.ISehRadioData/slot1` and `/slot2` (`version=2`, `setDataAllowed`, `setMobileDataSetting`, `setResponseFunctions`, `setThroughputPeriodicTime`, `getThroughputState`) to `seh_radio_sim_hal.cpp` (`12840` bytes, exit 0), declared them in `seh-radio-sim.xml` + `vendor_service_contexts`, and set `ril.halservice.registered.slot1=true` and `.slot2=true` in `seh-radio-sim.rc`.
+
+2. **SurfaceFlinger managed color mode & Eye Comfort (`src/apply_snap_oneui_fixes.py`)**:
+   - `dumpsys SurfaceFlinger` showed `DisplayColorSetting: Unmanaged`, which prevented `ColorDisplayService` from switching `Current color mode` (`ColorMode::NATIVE` / `SRGB` / `DISPLAY_P3`), while `NightDisplay` (`Eye Comfort`) applied `colorTransformMatrix`.
+   - Added `ro.surface_flinger.use_color_management=true` and `ro.surface_flinger.has_wide_color_display=true` to `system/system/build.prop` and updated `x6871_display_bridge.sh` to invoke `service call color_display 7` (`setNightDisplayActivated`) and `9` (`setNightDisplayColorTemperature`) directly alongside `settings put secure`.
+
+3. **KnoxGuard removal (`src/apply_snap_oneui_fixes.py`)**:
+   - Removed `/system/system/priv-app/KnoxGuard/KnoxGuard.apk` (and bind-mounted an empty directory over `/system/priv-app/KnoxGuard` live on DSU) to eliminate the 75s `IKnoxGuardManager` binder stall and `ISehKg30/default` 1s `waitForService` loop.
+
+

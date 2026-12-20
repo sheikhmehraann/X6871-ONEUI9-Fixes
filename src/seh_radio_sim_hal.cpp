@@ -62,16 +62,26 @@ struct SlotState {
     void* ind_binder;
     void* net_resp_binder;
     void* net_ind_binder;
+    void* data_resp_binder;
+    void* data_ind_binder;
     uint64_t lock_words[8];
 };
 
 static SlotState g_slots[2] = {
-    {0, nullptr, nullptr, nullptr, nullptr, {0}},
-    {1, nullptr, nullptr, nullptr, nullptr, {0}},
+    {0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, {0}},
+    {1, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, {0}},
 };
 static void* g_resp_cls = nullptr;
 static void* g_net_resp_cls = nullptr;
 static void* g_net_ind_cls = nullptr;
+static void* g_data_resp_cls = nullptr;
+static void* g_data_ind_cls = nullptr;
+
+static const char* kDataIfDesc = "vendor.samsung.hardware.radio.data.ISehRadioData";
+static const char* kDataRespDesc = "vendor.samsung.hardware.radio.data.ISehRadioDataResponse";
+static const char* kDataIndDesc = "vendor.samsung.hardware.radio.data.ISehRadioDataIndication";
+static const int32_t kDataIfVersion = 2;
+static const char* kDataIfHash = "e3b3d94c19c2a59e3f7d77ec28473be99c4a2393";
 
 static int32_t write_str(void* p, const char* s) {
     return AParcel_writeString(p, s, s ? (int32_t)strlen(s) : -1);
@@ -380,6 +390,90 @@ static int32_t on_transact_slot1(void* b, uint32_t code, const void* in, void* o
     return handle_transact(&g_slots[1], code, in, out);
 }
 
+static void send_data_response(SlotState* st, uint32_t resp_tx, int32_t serial, int32_t err, bool write_int_arg) {
+    pthread_mutex_lock(st->lock_words);
+    void* resp = st->data_resp_binder;
+    if (resp) AIBinder_incStrong(resp);
+    pthread_mutex_unlock(st->lock_words);
+    if (!resp) return;
+
+    void* in_p = nullptr;
+    if (AIBinder_prepareTransaction(resp, &in_p) != 0 || !in_p) {
+        AIBinder_decStrong(resp);
+        return;
+    }
+    AParcel_writeInt32(in_p, 1);
+    int32_t info_pos = begin_parcelable(in_p);
+    AParcel_writeInt32(in_p, 0);      // SOLICITED
+    AParcel_writeInt32(in_p, serial);
+    AParcel_writeInt32(in_p, err);
+    end_parcelable(in_p, info_pos);
+    if (write_int_arg) {
+        AParcel_writeInt32(in_p, 0);
+    }
+    void* out_p = nullptr;
+    int32_t rc = AIBinder_transact(resp, resp_tx, &in_p, &out_p, 1 /* FLAG_ONEWAY */);
+    __android_log_print(4, kTag, "slot%d data_resp tx=%u(%d) err=%d -> rc=%d",
+                        st->slot_id + 1, resp_tx, serial, err, rc);
+    AIBinder_decStrong(resp);
+}
+
+static int32_t handle_data_transact(SlotState* st, uint32_t code, const void* in, void* out) {
+    if (code == TX_GET_INTERFACE_VERSION) {
+        AParcel_writeInt32(out, 0);
+        AParcel_writeInt32(out, kDataIfVersion);
+        return 0;
+    }
+    if (code == TX_GET_INTERFACE_HASH) {
+        AParcel_writeInt32(out, 0);
+        write_str(out, kDataIfHash);
+        return 0;
+    }
+    if (code == 3 /* setResponseFunctions */) {
+        void* resp = nullptr;
+        void* ind = nullptr;
+        AParcel_readStrongBinder(in, &resp);
+        AParcel_readStrongBinder(in, &ind);
+        if (resp && g_data_resp_cls) AIBinder_associateClass(resp, g_data_resp_cls);
+        if (ind && g_data_ind_cls) AIBinder_associateClass(ind, g_data_ind_cls);
+        pthread_mutex_lock(st->lock_words);
+        if (st->data_resp_binder) AIBinder_decStrong(st->data_resp_binder);
+        if (st->data_ind_binder) AIBinder_decStrong(st->data_ind_binder);
+        st->data_resp_binder = resp;
+        st->data_ind_binder = ind;
+        pthread_mutex_unlock(st->lock_words);
+        __android_log_print(4, kTag, "slot%d data setResponseFunctions(resp=%p, ind=%p)", st->slot_id + 1, resp, ind);
+        AParcel_writeInt32(out, 0);
+        return 0;
+    }
+    int32_t serial = 0;
+    AParcel_readInt32(in, &serial);
+    if (code == 1 /* setDataAllowed */ || code == 2 /* setMobileDataSetting */) {
+        send_data_response(st, code, serial, 0 /* NONE */, false);
+        return 0;
+    }
+    if (code == 4 /* setThroughputPeriodicTime */) {
+        send_data_response(st, 3, serial, 6 /* REQUEST_NOT_SUPPORTED */, false);
+        return 0;
+    }
+    if (code == 5 /* getThroughputState */) {
+        send_data_response(st, 4, serial, 6 /* REQUEST_NOT_SUPPORTED */, true);
+        return 0;
+    }
+    AParcel_writeInt32(out, 0);
+    return 0;
+}
+
+static int32_t on_data_transact_slot0(void* binder, uint32_t code, const void* in, void* out) {
+    (void)binder;
+    return handle_data_transact(&g_slots[0], code, in, out);
+}
+
+static int32_t on_data_transact_slot1(void* binder, uint32_t code, const void* in, void* out) {
+    (void)binder;
+    return handle_data_transact(&g_slots[1], code, in, out);
+}
+
 int main(void) {
     (void)on_transact;
     ABinderProcess_setThreadPoolMaxThreadCount(4);
@@ -406,7 +500,18 @@ int main(void) {
     AIBinder_markVintfStability(nb1);
     int32_t nr0 = AServiceManager_addService(nb0, "vendor.samsung.hardware.radio.network.ISehRadioNetwork/slot1");
     int32_t nr1 = AServiceManager_addService(nb1, "vendor.samsung.hardware.radio.network.ISehRadioNetwork/slot2");
-    __android_log_print(4, kTag, "registered ISehRadioSim=%d,%d ISehRadioNetwork=%d,%d", r0, r1, nr0, nr1);
+
+    void* dcls0 = AIBinder_Class_define(kDataIfDesc, on_create, on_destroy, on_data_transact_slot0);
+    void* dcls1 = AIBinder_Class_define(kDataIfDesc, on_create, on_destroy, on_data_transact_slot1);
+    g_data_resp_cls = AIBinder_Class_define(kDataRespDesc, on_create, on_destroy, on_transact);
+    g_data_ind_cls = AIBinder_Class_define(kDataIndDesc, on_create, on_destroy, on_transact);
+    void* db0 = AIBinder_new(dcls0, &g_slots[0]);
+    void* db1 = AIBinder_new(dcls1, &g_slots[1]);
+    AIBinder_markVintfStability(db0);
+    AIBinder_markVintfStability(db1);
+    int32_t dr0 = AServiceManager_addService(db0, "vendor.samsung.hardware.radio.data.ISehRadioData/slot1");
+    int32_t dr1 = AServiceManager_addService(db1, "vendor.samsung.hardware.radio.data.ISehRadioData/slot2");
+    __android_log_print(4, kTag, "registered ISehRadioSim=%d,%d ISehRadioNetwork=%d,%d ISehRadioData=%d,%d", r0, r1, nr0, nr1, dr0, dr1);
 
     uint64_t tid = 0;
     if (pthread_create(&tid, nullptr, signal_bar_loop, nullptr) == 0) {
