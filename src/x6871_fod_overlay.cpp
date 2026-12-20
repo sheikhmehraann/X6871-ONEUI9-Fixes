@@ -140,8 +140,11 @@ static void* overlay_thread(void*) {
         int32_t px_stride = buf.stride > 0 ? buf.stride : buf.width;
         uint32_t* px = (uint32_t*)buf.bits;
         for (int32_t y = 0; y < buf.height; y++) {
+            int32_t dy = y * 2 - (buf.height - 1);
             for (int32_t x = 0; x < buf.width; x++) {
-                px[y * px_stride + x] = 0xFFFFFFFFu;
+                int32_t dx = x * 2 - (buf.width - 1);
+                // Circle of radius ~110px (diameter 220px inside 232x232) with transparent corners.
+                px[y * px_stride + x] = (dx * dx + dy * dy <= 220 * 220) ? 0xFFFFFFFFu : 0x00000000u;
             }
         }
         surf_unlock_post(surf_sp.ptr);

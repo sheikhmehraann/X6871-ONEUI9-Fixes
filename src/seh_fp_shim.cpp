@@ -316,12 +316,15 @@ struct ScopedAStatusABI {
     ~ScopedAStatusABI() {}
 };
 
+static int32_t g_enroll_total = 0;
+
 extern "C" __attribute__((visibility("default")))
 ScopedAStatusABI _ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback7onErrorENS3_5ErrorEi(
     void* self, int32_t error, int32_t vendorCode) {
     using fn_t = ScopedAStatusABI (*)(void*, int32_t, int32_t);
     static fn_t real_fn = nullptr;
     if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "_ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback7onErrorENS3_5ErrorEi");
+    g_enroll_total = 0;
     deactivate_fod();
     __android_log_print(ANDROID_LOG_INFO, kTag, "BpSessionCallback::onError(%d,%d) -> FOD inactive", error, vendorCode);
     if (real_fn) return real_fn(self, error, vendorCode);
@@ -334,11 +337,23 @@ ScopedAStatusABI _ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCa
     using fn_t = ScopedAStatusABI (*)(void*, int32_t, int32_t);
     static fn_t real_fn = nullptr;
     if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "_ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback20onEnrollmentProgressEii");
-    if (remaining == 0) {
+    int32_t out_remaining = remaining;
+    if (remaining <= 0) {
+        g_enroll_total = 0;
+        out_remaining = 0;
         deactivate_fod();
         __android_log_print(ANDROID_LOG_INFO, kTag, "BpSessionCallback::onEnrollmentProgress(remaining=0) -> FOD inactive");
+    } else {
+        if (g_enroll_total == 0 || remaining >= g_enroll_total) {
+            g_enroll_total = remaining + 1;
+        }
+        out_remaining = (remaining * 100) / g_enroll_total;
+        if (out_remaining <= 0) out_remaining = 1;
+        if (out_remaining > 99) out_remaining = 99;
+        __android_log_print(ANDROID_LOG_INFO, kTag, "BpSessionCallback::onEnrollmentProgress raw=%d/%d -> scaled=%d",
+                            remaining, g_enroll_total, out_remaining);
     }
-    if (real_fn) return real_fn(self, enrollmentId, remaining);
+    if (real_fn) return real_fn(self, enrollmentId, out_remaining);
     return ScopedAStatusABI{};
 }
 
@@ -359,6 +374,7 @@ ScopedAStatusABI _ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCa
     using fn_t = ScopedAStatusABI (*)(void*);
     static fn_t real_fn = nullptr;
     if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "_ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback15onSessionClosedEv");
+    g_enroll_total = 0;
     deactivate_fod();
     if (real_fn) return real_fn(self);
     return ScopedAStatusABI{};
