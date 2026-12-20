@@ -383,4 +383,11 @@ python src\stage_and_pack.py --debug-adb
    - Built `face.default.so` (`55576` bytes) from `face_enroll_wrapper.cpp` to suppress `remaining >= 5` and scale `4..1` to `80, 60, 40, 20` (`20%, 40%, 60%, 80%`, then `0 -> 100%`).
    - Verified live on DSU: `FaceEnrollActivity` (`uiautomator` dump) starts at `0 %` (`Position your face in the frame`) and waits for a real face.
 
+3. **Repacked fixed images on stock (`src/stage_and_pack.py --debug-adb --only system,vendor,odm`)**:
+   - Staged clean DNA trees, applied all Rounds 27-31 fixes, recompiled Enforcing SELinux policy (`precompiled_sepolicy` + sha256 metadata), and packed + loop-mount verified in `/storage/emulated/0/DNA/DNA_ONEUI-SNAP-Out/`:
+     - `system.img` (`7,789,359,104` bytes)
+     - `vendor.img` (`975,732,736` bytes)
+     - `odm.img` (`946,638,848` bytes)
+
+
 
