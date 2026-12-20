@@ -17,6 +17,7 @@ int pthread_detach(unsigned long thread);
 int socket(int domain, int type, int protocol);
 int connect(int sockfd, const void* addr, uint32_t addrlen);
 int ioctl(int fd, unsigned long request, ...);
+int mprotect(void* addr, size_t len, int prot);
 
 void* AIBinder_Class_define(const char* interfaceDescriptor,
                             void* (*onCreate)(void* args),
@@ -41,10 +42,14 @@ void AParcel_delete(void* parcel);
 
 int32_t AServiceManager_addService(void* binder, const char* instance);
 int32_t AServiceManager_registerLazyService(void* binder, const char* instance);
+void* AStatus_newOk(void);
+void AStatus_delete(void* status);
 }
 
+#define RTLD_DEFAULT ((void*)0)
 #define RTLD_NEXT ((void*)-1L)
 #define ANDROID_LOG_INFO 4
+#define ANDROID_LOG_WARN 5
 #define O_RDONLY 0
 #define O_WRONLY 1
 
@@ -65,6 +70,7 @@ static int32_t (*g_real_ex_on_transact)(void*, uint32_t, const void*, void*) = n
 
 static void* g_active_session = nullptr;
 static volatile int g_fod_active = 0;
+static volatile int g_is_enroll = 0;
 static volatile int g_touch_thread_started = 0;
 
 struct InputEvent {
@@ -295,6 +301,7 @@ static int32_t hook_cancel_on_transact(void* binder, uint32_t code, const void* 
 static int32_t hook_session_on_transact(void* binder, uint32_t code, const void* in, void* out) {
     g_active_session = binder;
     if (code == 3u || code == 4u || code == 5u || code == 15u || code == 16u) {
+        g_is_enroll = (code == 3u || code == 16u) ? 1 : 0;
         g_fod_active = 1;
         write_proc_str("/proc/gesture_function", "fp1");
         write_proc_str("/proc/fingerprint_status", "1");
@@ -313,25 +320,54 @@ static int32_t hook_session_on_transact(void* binder, uint32_t code, const void*
 struct ScopedAStatusABI {
     void* mStatus;
     ScopedAStatusABI() : mStatus(nullptr) {}
+    explicit ScopedAStatusABI(void* s) : mStatus(s) {}
     ~ScopedAStatusABI() {}
 };
 
 static int32_t g_enroll_total = 0;
+using on_acquired_fn_t = ScopedAStatusABI (*)(void*, int32_t, int32_t);
+static on_acquired_fn_t g_real_on_acquired = nullptr;
+
+static inline void emit_acquired(void* self, int32_t info, int32_t vendor) {
+    if (!g_real_on_acquired) return;
+    ScopedAStatusABI st = g_real_on_acquired(self, info, vendor);
+    if (st.mStatus) AStatus_delete(st.mStatus);
+}
 
 extern "C" __attribute__((visibility("default")))
 ScopedAStatusABI _ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback10onAcquiredENS3_12AcquiredInfoEi(
     void* self, int32_t acquiredInfo, int32_t vendorCode) {
-    using fn_t = ScopedAStatusABI (*)(void*, int32_t, int32_t);
-    static fn_t real_fn = nullptr;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "_ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback10onAcquiredENS3_12AcquiredInfoEi");
-    if (acquiredInfo == 6 &&
-        vendorCode != 1 && vendorCode != 2 && vendorCode != 3 &&
-        vendorCode != 18 && vendorCode != 20 && vendorCode < 1000) {
-        __android_log_print(ANDROID_LOG_INFO, kTag, "BpSessionCallback::onAcquired suppressed vendor=%d", vendorCode);
-        return ScopedAStatusABI{};
+    if (!g_real_on_acquired) {
+        g_real_on_acquired = (on_acquired_fn_t)dlsym(
+            RTLD_NEXT,
+            "_ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback10onAcquiredENS3_12AcquiredInfoEi");
     }
-    if (real_fn) return real_fn(self, acquiredInfo, vendorCode);
-    return ScopedAStatusABI{};
+    // AIDL AcquiredInfo: GOOD=1, PARTIAL=2, INSUFFICIENT=3, SENSOR_DIRTY=4,
+    // TOO_SLOW=5, TOO_FAST=6, VENDOR=7 (FingerprintService maps VENDOR 7 -> legacy 6).
+    if (acquiredInfo == 7) {
+        if (vendorCode == 20) {
+            emit_acquired(self, 7, 10002); // CAPTURE_STARTED -> FingerprintEnrollGuideFrame.startScan
+            if (!g_is_enroll) emit_acquired(self, 7, 1004); // UdfpsKeyguardClient.onCaptureStart -> VisualEffect
+            return ScopedAStatusABI(AStatus_newOk());
+        }
+        if (vendorCode == 18) {
+            emit_acquired(self, 7, 10003); // CAPTURE_COMPLETED
+            return ScopedAStatusABI(AStatus_newOk());
+        }
+        if (vendorCode == 3) {
+            if (!g_is_enroll) emit_acquired(self, 7, 1005); // onFingerUp / handleCaptureCompleted
+            return ScopedAStatusABI(AStatus_newOk());
+        }
+        if (vendorCode != 1 && vendorCode != 2 && vendorCode < 1000) {
+            __android_log_print(ANDROID_LOG_INFO, kTag, "BpSessionCallback::onAcquired suppressed vendor=%d", vendorCode);
+            return ScopedAStatusABI(AStatus_newOk());
+        }
+    }
+    if (acquiredInfo != 1 && acquiredInfo != 7) {
+        __android_log_print(ANDROID_LOG_INFO, kTag, "BpSessionCallback::onAcquired info=%d vendor=%d", acquiredInfo, vendorCode);
+    }
+    if (g_real_on_acquired) return g_real_on_acquired(self, acquiredInfo, vendorCode);
+    return ScopedAStatusABI(AStatus_newOk());
 }
 
 extern "C" __attribute__((visibility("default")))
@@ -512,10 +548,41 @@ static int32_t on_seh_fp_transact(void* binder, uint32_t code, const void* in, v
     return 0;
 }
 
+static void patch_bp_session_callback_vtable() {
+    static bool patched = false;
+    if (patched) return;
+    patched = true;
+    void** vt = (void**)dlsym(
+        RTLD_DEFAULT,
+        "_ZTVN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallbackE");
+    void* hook_fn = (void*)&_ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback10onAcquiredENS3_12AcquiredInfoEi;
+    if (!vt) {
+        __android_log_print(ANDROID_LOG_WARN, kTag, "BpSessionCallback vtable not found");
+        return;
+    }
+    void* cur_acq = vt[10];
+    void* cur_prog = vt[12];
+    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "BpSessionCallback vt=%p slot[10]=%p (hook=%p) slot[12]=%p",
+                        vt, cur_acq, hook_fn, cur_prog);
+    if (cur_acq != hook_fn) {
+        if (!g_real_on_acquired) g_real_on_acquired = (on_acquired_fn_t)cur_acq;
+        uintptr_t page = ((uintptr_t)&vt[10]) & ~(uintptr_t)0xfff;
+        if (mprotect((void*)page, 4096, 3 /* PROT_READ|PROT_WRITE */) == 0) {
+            vt[10] = hook_fn;
+            mprotect((void*)page, 4096, 1 /* PROT_READ */);
+            __android_log_print(ANDROID_LOG_INFO, kTag, "patched BpSessionCallback::onAcquired vtable slot[10]");
+        } else {
+            __android_log_print(ANDROID_LOG_WARN, kTag, "mprotect failed for BpSessionCallback vtable");
+        }
+    }
+}
+
 static void attach_seh_fp(void* binder, const char* instance) {
     if (!binder || !instance || !strstr(instance, "android.hardware.biometrics.fingerprint.IFingerprint")) {
         return;
     }
+    patch_bp_session_callback_vtable();
     using fn_ext_t = int32_t (*)(void*, void*);
     static fn_ext_t real_set_ext = nullptr;
     if (!real_set_ext) real_set_ext = (fn_ext_t)dlsym(RTLD_NEXT, "AIBinder_setExtension");

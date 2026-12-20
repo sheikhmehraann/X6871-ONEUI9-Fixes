@@ -46,6 +46,7 @@ char* strstr(const char* h, const char* n) { return 0; }
 int socket(int d, int t, int p) { return -1; }
 int connect(int s, const void* a, unsigned int l) { return -1; }
 int ioctl(int fd, unsigned long req, ...) { return -1; }
+int mprotect(void* addr, unsigned long len, int prot) { return 0; }
 """)
         libdl_so = build_stub(tmp, "libdl.so", """
 void* dlsym(void* h, const char* s) { return 0; }
@@ -67,6 +68,8 @@ int32_t AParcel_writeString(void* p, const char* s, int32_t l) { return 0; }
 int32_t AParcel_writeByteArray(void* p, const int8_t* d, int32_t l) { return 0; }
 int32_t AServiceManager_addService(void* b, const char* i) { return 0; }
 int32_t AServiceManager_registerLazyService(void* b, const char* i) { return 0; }
+void* AStatus_newOk(void) { return 0; }
+void AStatus_delete(void* s) {}
 """)
         obj_o = tmp / "seh_fp_shim.o"
         run([
