@@ -569,8 +569,8 @@ def main() -> int:
         )
         os.chmod(fod_rc, 0o644)
         pfc = pr / "system/system/etc/selinux/plat_file_contexts"
-        sfc = sr / "config/system_file_contexts"
-        sfs = sr / "config/system_fs_config"
+        sfc = pr / "config/system_file_contexts"
+        sfs = pr / "config/system_fs_config"
         ensure_config_line(pfc, r"/system/lib64/libx6871_fod_overlay\.so u:object_r:system_lib_file:s0", r"/system/lib64/libx6871_fod_overlay\.so")
         ensure_config_line(pfc, r"/system/etc/init/x6871_fod_overlay\.rc u:object_r:system_file:s0", r"/system/etc/init/x6871_fod_overlay\.rc")
         ensure_config_line(sfc, r"/system/system/lib64/libx6871_fod_overlay\.so u:object_r:system_lib_file:s0", r"/system/system/lib64/libx6871_fod_overlay\.so")
