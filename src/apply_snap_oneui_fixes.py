@@ -566,6 +566,7 @@ def main() -> int:
         write_text_atomic(
             fod_rc,
             "on post-fs-data\n"
+            "    restorecon_recursive /data/overlays\n"
             "    mount none /odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml /vendor/etc/audio_policy_configuration_a2dp_offload_disabled.xml bind\n\n"
             "service x6871_fod_overlay /system/bin/sh -c \"LD_PRELOAD=/system/lib64/libx6871_fod_overlay.so exec /system/bin/sh -c 'while true; do sleep 3600; done'\"\n"
             "    class main\n"
@@ -587,6 +588,7 @@ def main() -> int:
         sfs = pr / "config/system_fs_config"
         ensure_config_line(pfc, r"/system/lib64/libx6871_fod_overlay\.so u:object_r:system_lib_file:s0", r"/system/lib64/libx6871_fod_overlay\.so")
         ensure_config_line(pfc, r"/system/etc/init/x6871_fod_overlay\.rc u:object_r:system_file:s0", r"/system/etc/init/x6871_fod_overlay\.rc")
+        ensure_config_line(pfc, r"/data/overlays(/.*)? u:object_r:system_app_data_file:s0", r"/data/overlays(/.*)?")
         ensure_config_line(sfc, r"/system/system/lib64/libx6871_fod_overlay\.so u:object_r:system_lib_file:s0", r"/system/system/lib64/libx6871_fod_overlay\.so")
         ensure_config_line(sfc, r"/system/system/etc/init/x6871_fod_overlay\.rc u:object_r:system_file:s0", r"/system/system/etc/init/x6871_fod_overlay\.rc")
         ensure_config_line(sfs, "system/system/lib64/libx6871_fod_overlay.so 0 0 0644", "system/system/lib64/libx6871_fod_overlay.so")
@@ -727,6 +729,8 @@ def main() -> int:
             "(allow system_server wifi_log_prop (file (read getattr map open)))",
             "(allow system_app logpersistd_logging_prop (property_service (set)))",
             "(allow system_app logpersistd_logging_prop (file (read getattr map open)))",
+            "(allow bluetooth product_ship_prop (file (read getattr map open)))",
+            "(allow system_server product_ship_prop (file (read getattr map open)))",
         ]
         for r in wifi_rules:
             if r not in cil_lines:
@@ -1010,6 +1014,13 @@ def main() -> int:
         v_dax_dir = sr / "vendor/etc/dolby"
         v_dax_dir.mkdir(parents=True, exist_ok=True)
         copy_unlink(dax_src, v_dax_dir / "dax-default.xml", 0o644)
+        for dax_dst in (v_dax_dir / "dax-default.xml",):
+            _dax_t = read_text(dax_dst)
+            _dax_t = _dax_t.replace('<volume-leveler-enable value="true" />', '<volume-leveler-enable value="false" />')
+            _dax_t = _dax_t.replace('<bass-enhancer-enable value="false" />', '<bass-enhancer-enable value="true" />')
+            _dax_t = _dax_t.replace('<bass-enhancer-boost value="192" />', '<bass-enhancer-boost value="384" />')
+            _dax_t = _dax_t.replace('<system-gain value ="-8" />', '<system-gain value ="0" />')
+            write_text_atomic(dax_dst, _dax_t)
         ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/dolby(/.*)? u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/dolby(/.*)?")
         ensure_config_line(vfs, "vendor/etc/dolby 0 0 0755", "vendor/etc/dolby")
         ensure_config_line(vfs, "vendor/etc/dolby/dax-default.xml 0 0 0644", "vendor/etc/dolby/dax-default.xml")
@@ -1019,6 +1030,12 @@ def main() -> int:
         o_dax_dir = sr / "odm/etc/vconfig/audio/dolby"
         o_dax_dir.mkdir(parents=True, exist_ok=True)
         copy_unlink(dax_src, o_dax_dir / "dax-default.xml", 0o644)
+        _o_dax_t = read_text(o_dax_dir / "dax-default.xml")
+        _o_dax_t = _o_dax_t.replace('<volume-leveler-enable value="true" />', '<volume-leveler-enable value="false" />')
+        _o_dax_t = _o_dax_t.replace('<bass-enhancer-enable value="false" />', '<bass-enhancer-enable value="true" />')
+        _o_dax_t = _o_dax_t.replace('<bass-enhancer-boost value="192" />', '<bass-enhancer-boost value="384" />')
+        _o_dax_t = _o_dax_t.replace('<system-gain value ="-8" />', '<system-gain value ="0" />')
+        write_text_atomic(o_dax_dir / "dax-default.xml", _o_dax_t)
         ensure_config_line(ofc, r"/odm/etc/vconfig/audio/dolby(/.*)? u:object_r:vendor_configs_file:s0", r"/odm/etc/vconfig/audio/dolby(/.*)?")
         ensure_config_line(ofs, "odm/etc/vconfig/audio/dolby 0 0 0755", "odm/etc/vconfig/audio/dolby")
         ensure_config_line(ofs, "odm/etc/vconfig/audio/dolby/dax-default.xml 0 0 0644", "odm/etc/vconfig/audio/dolby/dax-default.xml")
@@ -1031,6 +1048,11 @@ def main() -> int:
         o_ap_dst = sr / "odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml"
         o_ap_dst.parent.mkdir(parents=True, exist_ok=True)
         copy_unlink(ap_xml_src, o_ap_dst, 0o644)
+        v_ap_dst = sr / "vendor/etc/audio_policy_configuration_a2dp_offload_disabled.xml"
+        if v_ap_dst.parent.is_dir():
+            copy_unlink(ap_xml_src, v_ap_dst, 0o644)
+            ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/audio_policy_configuration_a2dp_offload_disabled\.xml u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/audio_policy_configuration_a2dp_offload_disabled\.xml")
+            ensure_config_line(vfs, "vendor/etc/audio_policy_configuration_a2dp_offload_disabled.xml 0 0 0644", "vendor/etc/audio_policy_configuration_a2dp_offload_disabled.xml")
         ensure_config_line(ofc, r"/odm/etc/audio_policy_configuration_a2dp_offload_disabled\.xml u:object_r:vendor_configs_file:s0", r"/odm/etc/audio_policy_configuration_a2dp_offload_disabled\.xml")
         ensure_config_line(ofs, "odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml 0 0 0644", "odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml")
         print("[audio] installed patched audio_policy_configuration_a2dp_offload_disabled.xml in odm/etc")
@@ -1318,6 +1340,59 @@ def main() -> int:
     cf_tmp.write_bytes(bytes(_enc))
     os.replace(cf_tmp, cf_path)
     os.chmod(cf_path, 0o644)
+    # Also inject ADD_5GONLY into every optics CSC customer_carrier_feature.json (global 5G Only)
+    def _dec_ccf(raw_b: bytes) -> dict:
+        _d = bytearray(len(raw_b))
+        for _i, _b in enumerate(raw_b):
+            _k = _i % 256
+            _s = _shifts[_k]
+            _x = ((_b << _s) | (_b >> (8 - _s))) & 0xFF if _s else _b
+            _d[_i] = _x ^ _salts[_k]
+        return json.loads(gzip.decompress(bytes(_d)).decode("utf-8"))
+
+    def _enc_ccf(obj: dict) -> bytes:
+        _gz2 = gzip.compress(json.dumps(obj, separators=(",", ":")).encode("utf-8"))
+        _out2 = bytearray(len(_gz2))
+        for _i, _b in enumerate(_gz2):
+            _k = _i % 256
+            _x = _b ^ _salts[_k]
+            _s = _shifts[_k]
+            _out2[_i] = ((_x >> _s) | (_x << (8 - _s))) & 0xFF if _s else _x
+        return bytes(_out2)
+
+    def _add_5g_feat(feat: dict) -> None:
+        _cur = feat.get("CarrierFeature_VoiceCall_ConfigNetworkList", "")
+        if "ADD_5GONLY" not in _cur:
+            feat["CarrierFeature_VoiceCall_ConfigNetworkList"] = (_cur + ",ADD_5GONLY").lstrip(",")
+
+    _optics_patched = 0
+    _seen_optics = set()
+    for _opt_base in (pr / "optics", sr / "optics", pr.parent / "optics", sr.parent / "optics"):
+        _single = _opt_base / "configs/carriers/single"
+        if not _single.is_dir():
+            continue
+        for _ccf in _single.glob("*/conf/system/customer_carrier_feature.json"):
+            _rc = _ccf.resolve()
+            if _rc in _seen_optics:
+                continue
+            _seen_optics.add(_rc)
+            try:
+                _obj = _dec_ccf(_ccf.read_bytes())
+                _obj.setdefault("default", {}).setdefault("feature", {})
+                _add_5g_feat(_obj["default"]["feature"])
+                for _ce in _obj.get("customer", []):
+                    _add_5g_feat(_ce.setdefault("feature", {}))
+                for _se in _obj.get("specific", []):
+                    _add_5g_feat(_se.setdefault("feature", {}))
+                _tmp_c = _ccf.with_name(_ccf.name + ".tmp_ephs")
+                _tmp_c.write_bytes(_enc_ccf(_obj))
+                os.replace(_tmp_c, _ccf)
+                os.chmod(_ccf, 0o644)
+                _optics_patched += 1
+            except Exception as _oexc:
+                print(f"[optics] warn: {_ccf}: {_oexc}")
+    if _optics_patched:
+        print(f"[optics] injected ADD_5GONLY into {_optics_patched} regional customer_carrier_feature.json files")
     if pfc.is_file():
         ensure_config_line(pfc, r"/system/etc/carrier(/.*)? u:object_r:system_file:s0", r"/system/etc/carrier")
     if sfc.is_file():
@@ -1579,6 +1654,71 @@ def main() -> int:
             print("[fstab.mt6895] commented out tr_manifest mount lines")
 
     print("[identity] removed tr_manifest import and enforced full SM-S948B / samsung / m3q identity")
+
+    # Disable torch brightness level slider in floating_feature.xml
+    _ff_p = pr / "system/system/etc/floating_feature.xml"
+    if _ff_p.is_file():
+        _ff_t = read_text(_ff_p)
+        _ff_t2 = _ff_t.replace(
+            "<SEC_FLOATING_FEATURE_CAMERA_SUPPORT_TORCH_BRIGHTNESS_LEVEL>TRUE</SEC_FLOATING_FEATURE_CAMERA_SUPPORT_TORCH_BRIGHTNESS_LEVEL>",
+            "<SEC_FLOATING_FEATURE_CAMERA_SUPPORT_TORCH_BRIGHTNESS_LEVEL>FALSE</SEC_FLOATING_FEATURE_CAMERA_SUPPORT_TORCH_BRIGHTNESS_LEVEL>",
+        )
+        if _ff_t2 != _ff_t:
+            write_text_atomic(_ff_p, _ff_t2)
+            print("[floating_feature.xml] disabled TORCH_BRIGHTNESS_LEVEL")
+
+    # Patch libvkmanager.so VaultKeeperManager::getInstance() -> return nullptr (fixes 32s BT hang/crash)
+    _vk_p = pr / "system/system/lib64/libvkmanager.so"
+    if _vk_p.is_file():
+        _vk_b = bytearray(_vk_p.read_bytes())
+        _vk_ret = bytes.fromhex("e0031faac0035fd6")
+        _vk_cnt = 0
+        for _vk_off, _vk_orig in ((0x481C, "3f2303d5fd7bbea9"), (0x4884, "3f2303d5fd7bbda9")):
+            _orig_b = bytes.fromhex(_vk_orig)
+            if bytes(_vk_b[_vk_off : _vk_off + 8]) == _orig_b:
+                _vk_b[_vk_off : _vk_off + 8] = _vk_ret
+                _vk_cnt += 1
+        if _vk_cnt:
+            _vk_tmp = _vk_p.with_name(_vk_p.name + ".tmp_ephs")
+            _vk_tmp.write_bytes(bytes(_vk_b))
+            os.replace(_vk_tmp, _vk_p)
+            os.chmod(_vk_p, 0o644)
+            print(f"[libvkmanager.so] patched {_vk_cnt} VaultKeeperManager::getInstance entries -> nullptr")
+
+    # Patch SecNfc.apk SamsungExtension.isJdmProductOrKernelDriverExist()Z -> true
+    _nfc_p = pr / "system/system/priv-app/SecNfc/SecNfc.apk"
+    if _nfc_p.is_file():
+        import hashlib, zlib
+        _nb = bytearray(_nfc_p.read_bytes())
+        _eocd = _nb.rfind(b"PK\x05\x06")
+        if _eocd != -1:
+            _cd_sz, _cd_off = struct.unpack_from("<II", _nb, _eocd + 12)
+            _p = _cd_off
+            while _p < _cd_off + _cd_sz:
+                _comp = struct.unpack_from("<H", _nb, _p + 10)[0]
+                _crc, _csz, _usz = struct.unpack_from("<III", _nb, _p + 16)
+                _nl, _el, _cl = struct.unpack_from("<HHH", _nb, _p + 28)
+                _lh = struct.unpack_from("<I", _nb, _p + 42)[0]
+                _nm = _nb[_p + 46 : _p + 46 + _nl].decode("utf-8", errors="replace")
+                if _nm == "classes.dex" and _comp == 0 and _csz == _usz:
+                    _lnl, _lel = struct.unpack_from("<HH", _nb, _lh + 26)
+                    _ds = _lh + 30 + _lnl + _lel
+                    _dex = bytearray(_nb[_ds : _ds + _usz])
+                    if bytes(_dex[0x1475AE : 0x1475B0]) == bytes.fromhex("1203"):
+                        _dex[0x1475AE : 0x1475B0] = bytes.fromhex("1213")
+                        _dex[12:32] = hashlib.sha1(_dex[32:]).digest()
+                        struct.pack_into("<I", _dex, 8, zlib.adler32(_dex[12:]) & 0xFFFFFFFF)
+                        _ncrc = zlib.crc32(_dex) & 0xFFFFFFFF
+                        _nb[_ds : _ds + _usz] = _dex
+                        struct.pack_into("<I", _nb, _lh + 14, _ncrc)
+                        struct.pack_into("<I", _nb, _p + 16, _ncrc)
+                        _nfc_tmp = _nfc_p.with_name(_nfc_p.name + ".tmp_ephs")
+                        _nfc_tmp.write_bytes(bytes(_nb))
+                        os.replace(_nfc_tmp, _nfc_p)
+                        os.chmod(_nfc_p, 0o644)
+                        print(f"[SecNfc.apk] patched isJdmProductOrKernelDriverExist()Z -> true (CRC 0x{_crc:08x} -> 0x{_ncrc:08x})")
+                    break
+                _p += 46 + _nl + _el + _cl
 
     print("APPLY_SNAP_DONE")
     return 0

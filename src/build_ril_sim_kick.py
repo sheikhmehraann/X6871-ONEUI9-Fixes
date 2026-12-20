@@ -63,6 +63,24 @@ static get_icc_resp_fn g_orig_fn = 0;
 static get_icc_resp_fn g_orig_radio_power_fn = 0;
 static sim_ind_fn g_radio_state_ind = 0;
 
+typedef const char* (*get_profile_type_fn)(int);
+typedef int (*get_apn_type_id_fn)(int);
+static get_profile_type_fn g_orig_getProfileType = 0;
+static get_apn_type_id_fn g_orig_getApnTypeId = 0;
+
+static int normalize_profile_id(int id) {
+    if (id >= 0x1000) return id & 0xFF;
+    return id;
+}
+
+static const char* hook_getProfileType(int id) {
+    return g_orig_getProfileType(normalize_profile_id(id));
+}
+
+static int hook_getApnTypeId(int id) {
+    return g_orig_getApnTypeId(normalize_profile_id(id));
+}
+
 struct RilAppStatus {
     int32_t app_type;
     int32_t app_state;
@@ -164,6 +182,29 @@ static void* kick_thread(void* arg) {
             uint64_t target = (uint64_t)rp_sym;
             scan_and_patch(base, 0x12c000, 0x12fd00, target, (uint64_t)(void*)hook_setRadioPowerResponse);
             scan_and_patch(base, 0x134000, 0x135cb8, target, (uint64_t)(void*)hook_setRadioPowerResponse);
+        }
+    }
+
+    void* hm = dlopen("libmtkmipc-ril.so", RTLD_NOW | RTLD_NOLOAD);
+    if (!hm) hm = dlopen("/vendor/lib64/libmtkmipc-ril.so", RTLD_NOW);
+    if (hm) {
+        void* pt = dlsym(hm, "_ZN12RmmDcUtility14getProfileTypeEi");
+        if (pt) {
+            g_orig_getProfileType = (get_profile_type_fn)pt;
+            Dl_info info;
+            if (dladdr(pt, &info) != 0 && info.dli_fbase) {
+                int n = scan_and_patch((uint64_t)info.dli_fbase, 0x3d6278, 0x3dfc68, (uint64_t)pt, (uint64_t)(void*)hook_getProfileType);
+                __android_log_print(4, "RIL_SIM_KICK", "Hooked getProfileType (%d)", n);
+            }
+        }
+        void* at = dlsym(hm, "_ZN12RmmDcUtility12getApnTypeIdEi");
+        if (at) {
+            g_orig_getApnTypeId = (get_apn_type_id_fn)at;
+            Dl_info info;
+            if (dladdr(at, &info) != 0 && info.dli_fbase) {
+                int n = scan_and_patch((uint64_t)info.dli_fbase, 0x3d6278, 0x3dfc68, (uint64_t)at, (uint64_t)(void*)hook_getApnTypeId);
+                __android_log_print(4, "RIL_SIM_KICK", "Hooked getApnTypeId (%d)", n);
+            }
         }
     }
 
