@@ -87,6 +87,7 @@ def main() -> int:
         ("persist.service.debuggable", "1"),
         ("persist.service.adb.enable", "1"),
         ("persist.sys.usb.config", "adb"),
+        ("persist.sys.disable_rescue", "true"),
     ]
     out_bp = []
     seen_adb = set()
