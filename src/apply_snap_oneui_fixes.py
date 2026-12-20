@@ -1034,9 +1034,58 @@ def main() -> int:
 
     odm_adev = sr / "odm/etc/vconfig/audio/audio_device.xml"
     ven_adev = sr / "vendor/etc/audio_device.xml"
-    if odm_adev.is_file() and ven_adev.is_file():
-        copy_unlink(odm_adev, ven_adev, 0o644)
-        print("[audio_device.xml] synced odm/etc/vconfig/audio/audio_device.xml (dual_speaker_output) -> vendor/etc/audio_device.xml")
+    if odm_adev.is_file():
+        ad_txt = read_text(odm_adev)
+        ad_new = ad_txt.replace(
+            '<path name="dual_speaker_output" value="turnon">\n'
+            '            <kctl name="DAC In Mux" value="Normal Path" />\n'
+            '            <kctl name="LOL Mux" value="Playback" />\n'
+            '            <kctl name="RCV Mux" value="Playback_R_DAC" />\n'
+            '        </path>',
+            '<path name="dual_speaker_output" value="turnon">\n'
+            '            <kctl name="DAC In Mux" value="Normal Path" />\n'
+            '            <kctl name="LOL Mux" value="Playback" />\n'
+            '            <kctl name="RCV Mux" value="Playback_R_DAC" />\n'
+            '            <kctl name="Ext_Speaker_Amp Switch" value="1" />\n'
+            '            <kctl name="FSM_Amp_Switch" value="1" />\n'
+            '        </path>',
+        ).replace(
+            '<path name="dual_speaker_output" value="turnoff">\n'
+            '            <kctl name="LOL Mux" value="Open" />\n'
+            '            <kctl name="RCV Mux" value="Open" />\n'
+            '        </path>',
+            '<path name="dual_speaker_output" value="turnoff">\n'
+            '            <kctl name="LOL Mux" value="Open" />\n'
+            '            <kctl name="RCV Mux" value="Open" />\n'
+            '            <kctl name="Ext_Speaker_Amp Switch" value="0" />\n'
+            '            <kctl name="FSM_Amp_Switch" value="0" />\n'
+            '        </path>',
+        ).replace(
+            '<path name="speaker_output" value="turnon">\n'
+            '            <kctl name="DAC In Mux" value="Normal Path" />\n'
+            '            <kctl name="LOL Mux" value="Playback" />\n'
+            '        </path>',
+            '<path name="speaker_output" value="turnon">\n'
+            '            <kctl name="DAC In Mux" value="Normal Path" />\n'
+            '            <kctl name="LOL Mux" value="Playback" />\n'
+            '            <kctl name="Ext_Speaker_Amp Switch" value="1" />\n'
+            '            <kctl name="FSM_Amp_Switch" value="1" />\n'
+            '        </path>',
+        ).replace(
+            '<path name="speaker_output" value="turnoff">\n'
+            '            <kctl name="LOL Mux" value="Open" />\n'
+            '        </path>',
+            '<path name="speaker_output" value="turnoff">\n'
+            '            <kctl name="LOL Mux" value="Open" />\n'
+            '            <kctl name="Ext_Speaker_Amp Switch" value="0" />\n'
+            '            <kctl name="FSM_Amp_Switch" value="0" />\n'
+            '        </path>',
+        )
+        if ad_new != ad_txt:
+            write_text_atomic(odm_adev, ad_new)
+        if ven_adev.is_file():
+            copy_unlink(odm_adev, ven_adev, 0o644)
+        print("[audio_device.xml] enabled Ext_Speaker_Amp + FSM_Amp in dual_speaker_output/speaker_output")
 
     for apc in sorted((sr / "vendor/etc").glob("audio_policy_configuration*.xml")):
         apc_txt = read_text(apc)
