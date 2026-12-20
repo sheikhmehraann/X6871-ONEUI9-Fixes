@@ -223,14 +223,20 @@ def main() -> int:
         ril_bin = td_path / "libmtkrillog.so"
         sim_bin = td_path / "vendor.samsung.hardware.radio.sim-service"
         bt_bin = td_path / "vendor.samsung.hardware.bluetooth-service"
-        for script, out_p in (
-            (HERE / "build_health_shim.py", shim_bin),
-            (HERE / "build_health_launcher.py", launcher_bin),
-            (HERE / "build_ril_sim_kick.py", ril_bin),
-            (HERE / "build_seh_radio_sim_hal.py", sim_bin),
-            (HERE / "build_seh_bluetooth_hal.py", bt_bin),
+        face_shim_bin = td_path / "libseh_face_shim.so"
+        face_launch_bin = td_path / "face_launcher"
+        fp_shim_bin = td_path / "libseh_fp_shim.so"
+        fp_launch_bin = td_path / "fp_launcher"
+        for script, out_args in (
+            (HERE / "build_health_shim.py", [str(shim_bin)]),
+            (HERE / "build_health_launcher.py", [str(launcher_bin)]),
+            (HERE / "build_ril_sim_kick.py", [str(ril_bin)]),
+            (HERE / "build_seh_radio_sim_hal.py", [str(sim_bin)]),
+            (HERE / "build_seh_bluetooth_hal.py", [str(bt_bin)]),
+            (HERE / "build_face_shim.py", [str(face_shim_bin), str(face_launch_bin)]),
+            (HERE / "build_fp_shim.py", [str(fp_shim_bin), str(fp_launch_bin)]),
         ):
-            r = subprocess.run([sys.executable, str(script), str(out_p)], capture_output=True, text=True)
+            r = subprocess.run([sys.executable, str(script)] + out_args, capture_output=True, text=True)
             if r.returncode != 0:
                 print(r.stdout, r.stderr, file=sys.stderr)
                 return r.returncode
@@ -244,6 +250,13 @@ def main() -> int:
             ril_bin,
             sim_bin,
             bt_bin,
+            face_shim_bin,
+            face_launch_bin,
+            fp_shim_bin,
+            fp_launch_bin,
+            HERE / "face_assets/android.hardware.biometrics.face-service",
+            HERE / "face_assets/face.default.so",
+            HERE / "face_assets/face.stock.so",
         ]
         for f in files:
             pr = run(adb + ["push", str(f), f"/data/local/tmp/snap_oneui_pack_work/{f.name}"])

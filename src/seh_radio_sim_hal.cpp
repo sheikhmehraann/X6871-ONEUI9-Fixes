@@ -135,6 +135,7 @@ static void send_icc_card_status_response(SlotState* st, int32_t serial) {
         : (uicc2[0] == 'S' && uicc2[1] == 'I' && uicc2[2] == 'M' && uicc2[3] == '\0') ? "1" : "2";
     __system_property_set("ril.ICC_TYPE0", icc0);
     __system_property_set("ril.ICC_TYPE1", icc1);
+    __system_property_set("ril.rildreset_state", "0");
 
     if (st->slot_id == 0) {
         for (size_t i = 0; i < sizeof(uicctype); i++) {

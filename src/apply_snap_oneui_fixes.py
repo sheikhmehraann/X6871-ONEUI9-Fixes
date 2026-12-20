@@ -360,6 +360,57 @@ def main() -> int:
             "vendor/lib64/libseh_health_shim.so",
         )
 
+    # Face Unlock bridge: Camera2 preview Surface bridge (face.default.so + face.stock.so)
+    # + libseh_face_shim.so (ISehFace / ISehSession extension + SenseTime license/prop shim).
+    face_real_src = work_dir / "android.hardware.biometrics.face-service"
+    face_def_src = work_dir / "face.default.so"
+    face_stock_src = work_dir / "face.stock.so"
+    face_shim_src = work_dir / "libseh_face_shim.so"
+    face_launch_src = work_dir / "face_launcher"
+    if face_shim_src.is_file() and face_launch_src.is_file():
+        copy_unlink(face_shim_src, sr / "vendor/lib64/libseh_face_shim.so", 0o644)
+        ensure_config_line(
+            vfc,
+            r"/(vendor|system/vendor)/lib64/libseh_face_shim\.so u:object_r:vendor_file:s0",
+            r"/(vendor|system/vendor)/lib64/libseh_face_shim\.so",
+        )
+        ensure_config_line(
+            vfs,
+            "vendor/lib64/libseh_face_shim.so 0 0 0644",
+            "vendor/lib64/libseh_face_shim.so",
+        )
+        face_real_dst = sr / "vendor/bin/hw/android.hardware.biometrics.face-service-real"
+        face_bin_dst = sr / "vendor/bin/hw/android.hardware.biometrics.face-service"
+        if face_real_src.is_file():
+            copy_unlink(face_real_src, face_real_dst, 0o755)
+        elif face_bin_dst.is_file() and not face_real_dst.is_file():
+            copy_unlink(face_bin_dst, face_real_dst, 0o755)
+        copy_unlink(face_launch_src, face_bin_dst, 0o755)
+        ensure_config_line(
+            vfc,
+            r"/(vendor|system/vendor)/bin/hw/android\.hardware\.biometrics\.face-service-real u:object_r:hal_face_default_exec:s0",
+            r"/(vendor|system/vendor)/bin/hw/android\.hardware\.biometrics\.face-service-real",
+        )
+        ensure_config_line(
+            vfs,
+            "vendor/bin/hw/android.hardware.biometrics.face-service-real 0 2000 0755",
+            "vendor/bin/hw/android.hardware.biometrics.face-service-real",
+        )
+        if face_def_src.is_file() and face_stock_src.is_file():
+            copy_unlink(face_stock_src, sr / "vendor/lib64/hw/face.stock.so", 0o644)
+            copy_unlink(face_def_src, sr / "vendor/lib64/hw/face.default.so", 0o644)
+            ensure_config_line(
+                vfc,
+                r"/(vendor|system/vendor)/lib64/hw/face\.stock\.so u:object_r:vendor_file:s0",
+                r"/(vendor|system/vendor)/lib64/hw/face\.stock\.so",
+            )
+            ensure_config_line(
+                vfs,
+                "vendor/lib64/hw/face.stock.so 0 0 0644",
+                "vendor/lib64/hw/face.stock.so",
+            )
+        print("[face] installed face_launcher, libseh_face_shim.so, and Camera2 enrollment bridge")
+
     # Install hyper RC + VINTF XML + vendor_service_contexts
     hyper_rc_src = pvr / "etc/init/hyper-default-sec.rc"
     hyper_xml_src = pvr / "etc/vintf/manifest/hyper-default-sec.xml"
@@ -421,23 +472,68 @@ def main() -> int:
             write_text_atomic(odm_cil, cil_text)
             print("[odm_sepolicy.cil] updated hal_health_default / hal_power_default / dumplog rules")
 
-    # 10. Disable stock IFingerprint/default so SemFpBaseRequestClient does not
-    # crash FingerprintHandler calling ISehFingerprint$Stub$Proxy.sehRequest().
+    # 10. Enable stock IFingerprint/default with ISehFingerprint extension shim
+    # (libseh_fp_shim.so + fp_launcher) and patch hwcomposer FOD dim layer name.
     fp_xml = sr / "odm/etc/vintf/manifest/fingerprint-default.xml"
-    if fp_xml.is_file():
-        fp_xml.unlink()
-        print("[fingerprint-default.xml] removed incompatible stock VINTF entry")
+    if not fp_xml.is_file():
+        write_text_atomic(
+            fp_xml,
+            '<manifest version="1.0" type="device">\n'
+            '    <hal format="aidl">\n'
+            '        <name>android.hardware.biometrics.fingerprint</name>\n'
+            '        <version>3</version>\n'
+            '        <fqname>IFingerprint/default</fqname>\n'
+            '    </hal>\n'
+            '</manifest>\n',
+        )
+        print("[fingerprint-default.xml] restored V3 AIDL VINTF entry")
     fp_rc = sr / "odm/etc/init/fingerprint-default.rc"
     if fp_rc.is_file():
-        lines = read_text(fp_rc).splitlines()
-        if "    disabled" not in lines:
-            out = []
-            for line in lines:
-                out.append(line)
-                if line.startswith("service vendor.fingerprint-default "):
-                    out.append("    disabled")
-            write_text_atomic(fp_rc, "\n".join(out) + "\n")
-            print("[fingerprint-default.rc] added disabled")
+        lines = [ln for ln in read_text(fp_rc).splitlines() if ln.strip() != "disabled"]
+        write_text_atomic(fp_rc, "\n".join(lines) + "\n")
+        print("[fingerprint-default.rc] enabled vendor.fingerprint-default")
+
+    fp_shim_src = work_dir / "libseh_fp_shim.so"
+    fp_launch_src = work_dir / "fp_launcher"
+    fp_bin_dst = sr / "vendor/bin/hw/android.hardware.biometrics.fingerprint-service"
+    fp_real_dst = sr / "vendor/bin/hw/android.hardware.biometrics.fingerprint-service-real"
+    if fp_shim_src.is_file() and fp_launch_src.is_file() and fp_bin_dst.is_file():
+        copy_unlink(fp_shim_src, sr / "vendor/lib64/libseh_fp_shim.so", 0o644)
+        ensure_config_line(
+            vfc,
+            r"/(vendor|system/vendor)/lib64/libseh_fp_shim\.so u:object_r:vendor_file:s0",
+            r"/(vendor|system/vendor)/lib64/libseh_fp_shim\.so",
+        )
+        ensure_config_line(
+            vfs,
+            "vendor/lib64/libseh_fp_shim.so 0 0 0644",
+            "vendor/lib64/libseh_fp_shim.so",
+        )
+        if not fp_real_dst.is_file():
+            copy_unlink(fp_bin_dst, fp_real_dst, 0o755)
+        copy_unlink(fp_launch_src, fp_bin_dst, 0o755)
+        ensure_config_line(
+            vfc,
+            r"/(vendor|system/vendor)/bin/hw/android\.hardware\.biometrics\.fingerprint-service-real u:object_r:hal_fingerprint_default_exec:s0",
+            r"/(vendor|system/vendor)/bin/hw/android\.hardware\.biometrics\.fingerprint-service-real",
+        )
+        ensure_config_line(
+            vfs,
+            "vendor/bin/hw/android.hardware.biometrics.fingerprint-service-real 0 2000 0755",
+            "vendor/bin/hw/android.hardware.biometrics.fingerprint-service-real",
+        )
+        print("[fingerprint] installed fp_launcher and libseh_fp_shim.so")
+
+    hwc_so = sr / "vendor/lib64/hw/hwcomposer.mtk_common.so"
+    if hwc_so.is_file():
+        hwc_buf = bytearray(hwc_so.read_bytes())
+        hwc_off = 0x51F7F
+        hwc_orig = b"OnScreenFingerprintDimLayer\x00"
+        hwc_repl = b"VRI[FP Maskview\x00"
+        if hwc_buf[hwc_off : hwc_off + len(hwc_orig)] == hwc_orig:
+            hwc_buf[hwc_off : hwc_off + len(hwc_repl)] = hwc_repl
+            hwc_so.write_bytes(hwc_buf)
+            print("[hwcomposer.mtk_common.so] patched FOD HBM layer @ 0x51F7F -> VRI[FP Maskview")
 
     # 11. Disable fabric_crypto (SIGABRT: Not found Fkeymaster service).
     fab_rc = pr / "system/system/etc/init/fabric_crypto.rc"

@@ -352,11 +352,22 @@ python src\stage_and_pack.py --debug-adb
    - Updated `seh_radio_sim_hal.cpp` to set `ril.ICC_TYPE0` and `ril.ICC_TYPE1` dynamically from `vendor.gsm.ril.uicctype` / `.2` alongside `gsm.sim.currentcardstatus` (`14344` bytes, exit `0`).
    - Verified live on DSU after soft reboot and `vendor.ril-daemon-mtk` restart: `pm list features | grep euicc` and `pm list packages | grep -E 'euicc|esim'` both returned empty, `SecSimFeatureProvider: getEnabledSimCnt : 1`, `Mobile networks` appeared in Settings -> Connections (`uiautomator` dump), `SimCardMgrActivity` opened cleanly, and `SIM 1` registered on `Jio True5G` (`NR_SA`) while `SIM 2` (uninserted) stayed `POWER_OFF`.
 
+## Round 30 (SIM Manager clickable state, Face Unlock bridge, and FOD / `ISehFingerprint` HAL)
 
+1. **SIM Manager unclickable controls (`src/seh_radio_sim_hal.cpp`)**:
+   - `SimCardMgrActivity` (`TelephonyUI.apk`) disabled SIM 1 toggles and menus whenever `ril.rildreset_state` was `1` (`FT.SimUtilFeature: isRadioPowerUnavailable : true Rild Reset State`).
+   - Updated `seh_radio_sim_hal.cpp` to clear `ril.rildreset_state` to `"0"` whenever `getIccCardStatus` updates `gsm.sim.currentcardstatus`, and rebuilt `vendor.samsung.hardware.radio.sim-service` (`14376` bytes).
+   - Verified live on DSU (`resetprop ril.rildreset_state 0`): `SIM 1`, `on_off_switch`, `Mobile data`, and `More SIM settings` all became enabled and clickable in `SimCardMgrActivity`.
 
+2. **Face Unlock (`src/seh_face_shim.cpp`, `src/build_face_shim.py`, `src/face_assets/`)**:
+   - `SemFaceServiceExImpl.semConnectSession` in `services.jar` failed with `HAL died` because stock `android.hardware.biometrics.face.IFace/default` had no `ISehFace` binder extension (`getExtension()` returned `null`). In addition, `libstfaceunlockppl.so` (`st_face_init_license`) returned `-14` when `ro.product.*` reported `samsung / SM-S948B` or `/proc/self/cmdline` did not match `/vendor/bin/hw/android.hardware.biometrics.face-service`.
+   - Built `libseh_face_shim.so` (`LD_PRELOAD` via `face_launcher`) to hook `AServiceManager_registerLazyService` / `AServiceManager_addService`, attach `ISehFace` (`createSession` -> `ISehSession` wrapping `ISession` via `getExtension()`), spoof `/proc/self/cmdline` via `pipe2`, and spoof `ro.product.*` via `dlsym` + `__system_property_get` / `property_get` only inside `face-service`.
+   - Paired with the Camera2 preview Surface bridge (`face_assets/face.default.so`, `face_assets/face.stock.so`, `face_assets/android.hardware.biometrics.face-service`).
+   - Verified live on DSU: `SEH_FACE_SHIM` attached `ISehFace` (`ext_rc=0`), `FaceHalHW` passed license init, `X6871FaceWrap` opened front camera `1` and streamed NV21 frames, and `BSS_FaceEnrollActivity` reached `onEnrollmentProgress : 100` (`dumpsys face` count updated).
 
-
-
-
-
+3. **FOD / Fingerprint (`src/seh_fp_shim.cpp`, `src/build_fp_shim.py`, `src/apply_snap_oneui_fixes.py`, `src/stage_and_pack.py`)**:
+   - `FingerprintProvider.getSehFingerprint` in `services.jar` obtains `ISehFingerprint` via `IFingerprint.asBinder().getExtension()` and calls `sehRequest(sensorId, cmd, param, inputBuffer)` (`SehResult`).
+   - Built `libseh_fp_shim.so` (`LD_PRELOAD` via `fp_launcher`) to attach `ISehFingerprint` (`sehRequest` returning `SehResult{retValue=0}`) onto stock `android.hardware.biometrics.fingerprint.IFingerprint/default`.
+   - Updated `apply_snap_oneui_fixes.py` and `stage_and_pack.py` to restore `odm/etc/vintf/manifest/fingerprint-default.xml` (V3 AIDL), enable `vendor.fingerprint-default` in `odm/etc/init/fingerprint-default.rc`, install `fp_launcher` + `libseh_fp_shim.so`, and patch `vendor/lib64/hw/hwcomposer.mtk_common.so` at `0x51F7F` (`OnScreenFingerprintDimLayer` -> `VRI[FP Maskview`) for OneUI 9 FOD HBM.
+   - Note: Live DSU `servicemanager` rejected `IFingerprint/default` with `VINTF declaration error` because `fingerprint-default.xml` was absent from `/odm/etc/vintf/manifest/` at boot; requires repacked `odm.img` / `vendor.img` boot to activate end-to-end.
 
