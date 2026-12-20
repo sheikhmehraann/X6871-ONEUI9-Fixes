@@ -471,3 +471,6 @@ python src\stage_and_pack.py --debug-adb
    - Updated `x6871_fod_overlay.cpp` (`libx6871_fod_overlay.so`, `18312` bytes) to check `tx_apply()` return status and `_exit(1)` on failure so `init` respawns it against the live `SurfaceFlinger`.
    - Updated `x6871_fod_overlay.rc` in `apply_snap_oneui_fixes.py` to restart both `vendor.ril-daemon-mtk` and `x6871_fod_overlay` on `init.svc.zygote=stopping` / `restarting`, and restart `x6871_fod_overlay` on `init.svc.surfaceflinger=restarting`.
    - Verified live on DSU: restarted `vendor.ril-daemon-mtk` (`pid 17118` -> `gsm.operator.alpha=Jio True5G,`, `gsm.network.type=NR_SA,Unknown`, `gsm.sim.state=LOADED,ABSENT`) and restarted `x6871_fod_overlay` (`pid 28332` -> `X6871FodHbm#721` and `[BBQ] X6871FodHbm#721#722` active in `SurfaceFlinger --list`).
+
+4. **FOD enrollment mask brightness (`src/apply_snap_oneui_fixes.py`)**:
+   - Patched `SemUdfpsHelper.getInDisplaySensorArea` in `services.jar` (`classes.dex` @ `0x53FEFE`: `iget v2, mMaxBrightness` -> `const/4 v2, 0`) so `"brightness"` is `0.0` instead of `319.0`. Verified live on DSU: `dumpsys fingerprint` reports `brightness=0.0, nits=FFFFFF, lightColor=525.0`.

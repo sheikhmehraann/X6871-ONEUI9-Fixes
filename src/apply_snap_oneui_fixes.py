@@ -604,6 +604,11 @@ def main() -> int:
             dex_off = 30 + nlen + elen
             if buf[30 : 30 + nlen] == b"classes.dex" and comp == 0 and csz == usz:
                 fsz, = _st.unpack_from("<I", buf, dex_off + 32)
+                off_br = dex_off + 0x53FEFE
+                if buf[off_br : off_br + 4] == b"\x52\x12\xbd\x71":
+                    # Replace iget v2, v1, mMaxBrightness with const/4 v2, 0 (0.0f) so
+                    # UdfpsMaskWindow does not apply a 93% black dim (0xed000000) over enroll UI.
+                    buf[off_br : off_br + 4] = b"\x12\x02\x00\x00"
                 off = dex_off + 0x53FF20
                 if buf[off : off + 4] in (b"\x54\x11\xb0\x71", b"\x1a\x01\x00\x00"):
                     buf[off : off + 4] = b"\x1a\x01\xdb\xad"
