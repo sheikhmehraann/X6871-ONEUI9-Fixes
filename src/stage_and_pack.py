@@ -265,6 +265,7 @@ def main() -> int:
             fod_overlay_bin,
             HERE / "face_assets/android.hardware.biometrics.face-service",
             HERE / "face_assets/face.stock.so",
+            HERE / "audio_policy_configuration_a2dp_offload_disabled.xml",
         ]
         for f in files:
             pr = run(adb + ["push", str(f), f"/data/local/tmp/snap_oneui_pack_work/{f.name}"])

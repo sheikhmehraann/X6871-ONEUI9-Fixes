@@ -757,6 +757,18 @@ def main() -> int:
             if not has_rc and line.strip().startswith("mkdir /data/log/panel_screenshot_log "):
                 out.append("    restorecon_recursive /data/log")
                 changed = True
+            if line.strip() == "on post-fs-data":
+                if not any(l.strip().startswith("mkdir /data/DownFilters ") for l in lines):
+                    out.append("    mkdir /data/DownFilters 0775 system system")
+                    out.append("    mkdir /data/DownFilters/MyFilter 0775 system system")
+                    out.append("    restorecon_recursive /data/DownFilters")
+                    changed = True
+                if not any(l.strip().startswith("mkdir /efs/imei ") for l in lines):
+                    out.append("    mkdir /efs/imei 0775 radio system")
+                    out.append("    write /efs/imei/mps_code.dat EUX")
+                    out.append("    chown radio system /efs/imei/mps_code.dat")
+                    out.append("    chmod 0664 /efs/imei/mps_code.dat")
+                    changed = True
             if line.strip() == "on property:sys.boot_completed=1":
                 if not has_dpi:
                     out.append("    exec_background - system system -- /system/bin/wm density 480")
@@ -779,15 +791,56 @@ def main() -> int:
             ensure_config_line(vfs, f"vendor/etc/{name} 0 0 0644", f"vendor/etc/{name}")
     print("[vendor/etc/passwd+group] installed SM-S948B Samsung vendor_* UID/GID tables")
 
-    # 15. Provide /vendor/etc/audio_effects_sec.xml from stock audio_effects.xml
-    # (libeffectsconfig.so looks for audio_effects_sec.xml and aborts audioserver without it).
+    # 15. Install OneUI Dolby Atmos AIDL effect (libswdapaidl.so + libprofileparamstorage.so)
+    # and register <library name="dap"> + <effect name="dap"> in vendor/odm audio_effects configs.
+    oneui_dap = pvr / "lib64/soundfx/libswdapaidl.so"
+    oneui_pps = pvr / "lib64/libprofileparamstorage.so"
+    if oneui_dap.is_file() and oneui_pps.is_file():
+        copy_unlink(oneui_dap, sr / "vendor/lib64/soundfx/libswdapaidl.so", 0o644)
+        copy_unlink(oneui_pps, sr / "vendor/lib64/libprofileparamstorage.so", 0o644)
+        ensure_config_line(vfc, r"/(vendor|system/vendor)/lib64/libprofileparamstorage\.so u:object_r:same_process_hal_file:s0", r"/(vendor|system/vendor)/lib64/libprofileparamstorage\.so")
+        ensure_config_line(vfs, "vendor/lib64/libprofileparamstorage.so 0 0 0644", "vendor/lib64/libprofileparamstorage.so")
+        print("[dolby] installed OneUI libswdapaidl.so + libprofileparamstorage.so into vendor/lib64")
+
+    def _enable_dap_in_effects_xml(xml_path: Path) -> bool:
+        if not xml_path.is_file():
+            return False
+        txt = read_text(xml_path)
+        new_txt = txt
+        if 'name="dap"' not in new_txt:
+            new_txt = new_txt.replace(
+                "<!-- DOLBY ADD LIBRARY: don't remove it -->",
+                '<library name="dap" path="libswdapaidl.so"/>',
+            ).replace(
+                "<!-- DOLBY ADD UUID: don't remove it -->",
+                '<effect name="dap" library="dap" uuid="6ab06da4-c516-4611-8166-452799218539"/>',
+            )
+            if 'name="dap"' not in new_txt:
+                new_txt = new_txt.replace(
+                    "</libraries>",
+                    '        <library name="dap" path="libswdapaidl.so"/>\n    </libraries>',
+                    1,
+                ).replace(
+                    "</effects>",
+                    '        <effect name="dap" library="dap" uuid="6ab06da4-c516-4611-8166-452799218539"/>\n    </effects>',
+                    1,
+                )
+        if new_txt != txt:
+            write_text_atomic(xml_path, new_txt)
+            return True
+        return False
+
+    _enable_dap_in_effects_xml(sr / "vendor/etc/audio_effects_config.xml")
+    _enable_dap_in_effects_xml(sr / "odm/etc/vconfig/audio/audio_effects_config.xml")
+
     ae_src = sr / "vendor/etc/audio_effects.xml"
     ae_dst = sr / "vendor/etc/audio_effects_sec.xml"
     if ae_src.is_file():
         copy_unlink(ae_src, ae_dst, 0o644)
+        _enable_dap_in_effects_xml(ae_dst)
         ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/audio_effects_sec\.xml u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/audio_effects_sec\.xml")
         ensure_config_line(vfs, "vendor/etc/audio_effects_sec.xml 0 0 0644", "vendor/etc/audio_effects_sec.xml")
-        print("[audio_effects_sec.xml] copied from stock audio_effects.xml")
+        print("[audio_effects_sec.xml] built from stock audio_effects.xml with OneUI dap effect")
 
     # 16. Install SM-S948B /vendor/etc/hyper/*.json and give NPUMaxFreq (0x50001002)
     # static "Values" instead of missing Qualcomm /sys/class/npu_state/state_list
@@ -966,7 +1019,7 @@ def main() -> int:
         ensure_config_line(ofs, "odm/etc/vconfig/audio/dolby/dax-default.xml 0 0 0644", "odm/etc/vconfig/audio/dolby/dax-default.xml")
         print("[dolby] installed SM-S948B dax-default.xml in vendor/etc/dolby and odm/etc/vconfig/audio/dolby")
 
-    ap_xml_src = HERE / "audio_policy_configuration_a2dp_offload_disabled.xml"
+    ap_xml_src = work_dir / "audio_policy_configuration_a2dp_offload_disabled.xml"
     if ap_xml_src.is_file():
         ofc = sr / "config/odm_file_contexts"
         ofs = sr / "config/odm_fs_config"
@@ -1298,6 +1351,88 @@ def main() -> int:
         ensure_config_line(sys_bp, "ro.surface_flinger.use_color_management=true", "ro.surface_flinger.use_color_management=")
         ensure_config_line(sys_bp, "ro.surface_flinger.has_wide_color_display=true", "ro.surface_flinger.has_wide_color_display=")
         ensure_config_line(sys_bp, "ro.multisim.simslotcount=2", "ro.multisim.simslotcount=")
+        ensure_config_line(sys_bp, "persist.dbg.volte_avail_ovr=1", "persist.dbg.volte_avail_ovr=")
+        ensure_config_line(sys_bp, "persist.dbg.vt_avail_ovr=1", "persist.dbg.vt_avail_ovr=")
+        ensure_config_line(sys_bp, "persist.dbg.wfc_avail_ovr=1", "persist.dbg.wfc_avail_ovr=")
+
+    # Patch vold getSecurityLevel() (0x667e4: mov w20, w1 -> mov w20, #1) so FsCrypt
+    # uses TEE instead of missing StrongBox (fixes keystore2 -68 / Personal Data Intelligence crash).
+    vold_path = pr / "system/system/bin/vold"
+    if vold_path.is_file():
+        vdata = bytearray(vold_path.read_bytes())
+        if vdata[0x667e4:0x667e8] == bytes.fromhex("f403012a"):
+            vdata[0x667e4:0x667e8] = bytes.fromhex("34008052")
+            vold_tmp = vold_path.with_name("vold.tmp_ephs")
+            vold_tmp.write_bytes(bytes(vdata))
+            os.chmod(vold_tmp, 0o755)
+            os.replace(vold_tmp, vold_path)
+            print("[vold] patched getSecurityLevel StrongBox -> TRUSTED_ENVIRONMENT at 0x667e4")
+        elif vdata[0x667e4:0x667e8] == bytes.fromhex("34008052"):
+            print("[vold] StrongBox -> TEE patch already applied")
+        else:
+            print(f"[vold] warn: unexpected bytes at 0x667e4: {vdata[0x667e4:0x667e8].hex()}")
+
+    # Label /data/DownFilters as system_app_data_file so FilterProvider (uid=1000) can list/write it.
+    if pfc.is_file():
+        ensure_config_line(pfc, r"/data/DownFilters(/.*)? u:object_r:system_app_data_file:s0", r"/data/DownFilters")
+
+    # Populate /optics and /prism/etc from unpacked HOME_CSC_OXM (55+ global regions) so scs/OMCAgent
+    # sets ro.csc.*, countryiso, and global carrier/IMS/GamingHub/Themes/Bixby/AI configs.
+    csc_dirs = sorted(pvr.parent.parent.glob("DNA_HOME_CSC_*"))
+    if csc_dirs:
+        csc_root = csc_dirs[0]
+        optics_src = csc_root / "optics"
+        prism_etc_src = csc_root / "prism/etc"
+        if optics_src.is_dir():
+            optics_dst = pr / "system/optics"
+            if optics_dst.exists():
+                shutil.rmtree(optics_dst)
+            shutil.copytree(optics_src, optics_dst, symlinks=True)
+        if prism_etc_src.is_dir():
+            prism_dst = pr / "system/prism"
+            if prism_dst.exists():
+                shutil.rmtree(prism_dst)
+            prism_dst.mkdir(parents=True, exist_ok=True)
+            for sub in ("app", "priv-app", "preload", "HWRDB", "sipdb"):
+                (prism_dst / sub).mkdir(exist_ok=True)
+            shutil.copytree(prism_etc_src, prism_dst / "etc", symlinks=True)
+            prism_rc = prism_dst / "etc/init/init.rc"
+            if prism_rc.is_file():
+                prc_lines = []
+                for l in read_text(prism_rc).splitlines():
+                    if "/dev/block/by-name/omr" in l or "mount ext4 /dev/block/by-name/omr" in l:
+                        prc_lines.append("# " + l)
+                    else:
+                        prc_lines.append(l)
+                write_text_atomic(prism_rc, "\n".join(prc_lines) + "\n")
+        if pfc.is_file():
+            ensure_config_line(pfc, r"/optics(/.*)? u:object_r:system_file:s0", r"/optics(/.*)?")
+            ensure_config_line(pfc, r"/prism(/.*)? u:object_r:system_file:s0", r"/prism(/.*)?")
+        if sfc.is_file():
+            ensure_config_line(sfc, r"/system/optics(/.*)? u:object_r:system_file:s0", r"/system/optics(/.*)?")
+            ensure_config_line(sfc, r"/system/prism(/.*)? u:object_r:system_file:s0", r"/system/prism(/.*)?")
+        if sfs.is_file():
+            existing_fs = set(read_text(sfs).splitlines())
+            add_fs = []
+            for top_name in ("optics", "prism"):
+                top_dir = pr / "system" / top_name
+                if not top_dir.is_dir():
+                    continue
+                for cur, dirs, files in os.walk(top_dir):
+                    rel_dir = Path(cur).relative_to(pr).as_posix()
+                    d_line = f"{rel_dir} 0 0 0755"
+                    if d_line not in existing_fs:
+                        add_fs.append(d_line)
+                        existing_fs.add(d_line)
+                    for fn in files:
+                        rel_f = f"{rel_dir}/{fn}"
+                        f_line = f"{rel_f} 0 0 0644"
+                        if f_line not in existing_fs:
+                            add_fs.append(f_line)
+                            existing_fs.add(f_line)
+            if add_fs:
+                write_text_atomic(sfs, read_text(sfs).rstrip("\n") + "\n" + "\n".join(add_fs) + "\n")
+        print(f"[csc] installed optics + prism/etc from {csc_root.name} for global CSC/IMS/Samsung services")
     vendor_bp = sr / "vendor/build.prop"
     if vendor_bp.is_file():
         ensure_config_line(vendor_bp, "nfc.product.support.esim=0", "nfc.product.support.esim=")
