@@ -104,8 +104,10 @@ static void send_icc_card_status_response(SlotState* st, int32_t serial) {
     char uicctype[64] = {0};
     if (st->slot_id == 0) {
         __system_property_get("vendor.gsm.ril.uicctype", uicctype);
+        if (uicctype[0] == '\0') __system_property_get("vendor.gsm.ril.fulluicctype", uicctype);
     } else {
         __system_property_get("vendor.gsm.ril.uicctype.2", uicctype);
+        if (uicctype[0] == '\0') __system_property_get("vendor.gsm.ril.fulluicctype.2", uicctype);
     }
     bool present = (uicctype[0] != '\0');
 
@@ -157,8 +159,8 @@ static void send_icc_card_status_response(SlotState* st, int32_t serial) {
         AParcel_writeInt32(in_p, 0); // applications.length = 0
     }
 
-    write_str(in_p, present ? "3B9E96801FC78031E073FE211B66D0022A861300BD" : ""); // atr
-    write_str(in_p, present ? (st->slot_id == 0 ? "89918600400111878214" : "89918600400111878215") : ""); // iccid
+    write_str(in_p, ""); // atr (not hardcoded; standard IRadioSim provides full ATR)
+    write_str(in_p, ""); // iccid (not hardcoded; standard IRadioSim provides full ICCID)
     write_str(in_p, "");                                                          // eid
 
     // SehSlotPortMapping (typed object: non-null = 1)
@@ -188,6 +190,48 @@ static int32_t on_transact(void* binder, uint32_t code, const void* in, void* ou
     // Simpler: two thin on_transact_slot0 / on_transact_slot1 wrappers!
     (void)binder; (void)code; (void)in; (void)out;
     return -38;
+}
+
+static void send_sim_not_supported_response(SlotState* st, uint32_t code, int32_t serial) {
+    pthread_mutex_lock(st->lock_words);
+    void* resp = st->resp_binder;
+    if (resp) AIBinder_incStrong(resp);
+    pthread_mutex_unlock(st->lock_words);
+
+    if (!resp) {
+        __android_log_print(5, kTag, "slot%d tx=%u(%d): resp_binder is null", st->slot_id + 1, code, serial);
+        return;
+    }
+
+    void* in_p = nullptr;
+    int32_t prep_rc = AIBinder_prepareTransaction(resp, &in_p);
+    if (prep_rc != 0 || !in_p) {
+        AIBinder_decStrong(resp);
+        return;
+    }
+
+    AParcel_writeInt32(in_p, 1);
+    int32_t info_pos = begin_parcelable(in_p);
+    AParcel_writeInt32(in_p, 0);      // type = SOLICITED
+    AParcel_writeInt32(in_p, serial); // serial
+    AParcel_writeInt32(in_p, 6);      // error = REQUEST_NOT_SUPPORTED
+    end_parcelable(in_p, info_pos);
+
+    if (code == 2 || code == 11) {
+        AParcel_writeInt32(in_p, 0);  // int
+    } else if (code == 3 || code == 7 || code == 10) {
+        AParcel_writeInt32(in_p, 0);  // null parcelable
+    } else if (code == 4) {
+        AParcel_writeInt32(in_p, -1); // null int[]
+    } else if (code == 12) {
+        write_str(in_p, "");          // atr string
+    }
+
+    void* out_p = nullptr;
+    int32_t rc = AIBinder_transact(resp, code, &in_p, &out_p, 1 /* FLAG_ONEWAY */);
+    __android_log_print(4, kTag, "slot%d tx=%u(%d) -> REQUEST_NOT_SUPPORTED rc=%d",
+                        st->slot_id + 1, code, serial, rc);
+    AIBinder_decStrong(resp);
 }
 
 static int32_t handle_transact(SlotState* st, uint32_t code, const void* in, void* out) {
@@ -225,6 +269,12 @@ static int32_t handle_transact(SlotState* st, uint32_t code, const void* in, voi
         int32_t serial = 0;
         AParcel_readInt32(in, &serial);
         send_icc_card_status_response(st, serial);
+        return 0;
+    }
+    if (code >= 2 && code <= 12) {
+        int32_t serial = 0;
+        AParcel_readInt32(in, &serial);
+        send_sim_not_supported_response(st, code, serial);
         return 0;
     }
     __android_log_print(4, kTag, "slot%d unhandled tx=%u", st->slot_id + 1, code);

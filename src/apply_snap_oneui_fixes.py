@@ -178,6 +178,16 @@ def main() -> int:
         write_text_atomic(map25, "")
         print("[202504.cil] cleared conflicting system_ext mapping")
 
+    # 5b. Disable Qualcomm QTI loc_sys_service on MTK so it does not spin 1s waitForService loops.
+    loc_rc = pr / "system_ext/etc/init/loc_sys_service.rc"
+    if loc_rc.is_file():
+        loc_txt = read_text(loc_rc)
+        if "    disabled\n" not in loc_txt and "service loc_sys_service " in loc_txt:
+            loc_txt = loc_txt.replace("service loc_sys_service /system_ext/bin/loc_sys_service\n",
+                                      "service loc_sys_service /system_ext/bin/loc_sys_service\n    disabled\n", 1)
+            write_text_atomic(loc_rc, loc_txt)
+            print("[loc_sys_service.rc] disabled QTI loc_sys_service on MTK")
+
     # 6. Patch libvibratorservice.so supports* getSehHal() null-deref calls
     vib_so = pr / "system/system/lib64/libvibratorservice.so"
     if vib_so.is_file():
@@ -784,6 +794,12 @@ def main() -> int:
     db_sh = pr / "system/system/bin/x6871_display_bridge.sh"
     write_text_atomic(db_sh, (
         "#!/system/bin/sh\n"
+        "while [ \"$(getprop sys.boot_completed)\" != \"1\" ]; do sleep 1; done\n"
+        "wm density 480 >/dev/null 2>&1\n"
+        "if [ \"$(getprop persist.x6871.locknoti_init)\" != \"1\" ]; then\n"
+        "  settings put secure lock_screen_show_notifications 1 >/dev/null 2>&1\n"
+        "  setprop persist.x6871.locknoti_init 1\n"
+        "fi\n"
         "prev_blf=\"\"\n"
         "prev_op=\"\"\n"
         "prev_sm=\"\"\n"
@@ -792,7 +808,10 @@ def main() -> int:
         "  blf=$(settings get system blue_light_filter 2>/dev/null)\n"
         "  op=$(settings get system blue_light_filter_opacity 2>/dev/null)\n"
         "  sm=$(settings get system screen_mode_setting 2>/dev/null)\n"
-        "  rr=$(settings get system refresh_rate_mode 2>/dev/null)\n"
+        "  rr=$(settings get secure refresh_rate_mode 2>/dev/null)\n"
+        "  if [ -z \"$rr\" ] || [ \"$rr\" = \"null\" ]; then\n"
+        "    rr=$(settings get system refresh_rate_mode 2>/dev/null)\n"
+        "  fi\n"
         "  if [ \"$blf\" != \"$prev_blf\" ] || [ \"$op\" != \"$prev_op\" ]; then\n"
         "    if [ \"$blf\" = \"1\" ]; then\n"
         "      settings put secure night_display_activated 1\n"
@@ -838,10 +857,12 @@ def main() -> int:
     pfc = pr / "system/system/etc/selinux/plat_file_contexts"
     sfc = pr / "config/system_file_contexts"
     sfs = pr / "config/system_fs_config"
-    for fc in (pfc, sfc):
-        if fc.is_file():
-            ensure_config_line(fc, r"/system/bin/x6871_display_bridge\.sh u:object_r:system_file:s0", r"/system/bin/x6871_display_bridge\.sh")
-            ensure_config_line(fc, r"/system/etc/init/x6871_display_bridge\.rc u:object_r:system_file:s0", r"/system/etc/init/x6871_display_bridge\.rc")
+    if pfc.is_file():
+        ensure_config_line(pfc, r"/system/bin/x6871_display_bridge\.sh u:object_r:system_file:s0", r"/system/bin/x6871_display_bridge\.sh")
+        ensure_config_line(pfc, r"/system/etc/init/x6871_display_bridge\.rc u:object_r:system_file:s0", r"/system/etc/init/x6871_display_bridge\.rc")
+    if sfc.is_file():
+        ensure_config_line(sfc, r"/system/system/bin/x6871_display_bridge\.sh u:object_r:system_file:s0", r"/system/system/bin/x6871_display_bridge\.sh")
+        ensure_config_line(sfc, r"/system/system/etc/init/x6871_display_bridge\.rc u:object_r:system_file:s0", r"/system/system/etc/init/x6871_display_bridge\.rc")
     if sfs.is_file():
         ensure_config_line(sfs, "system/system/bin/x6871_display_bridge.sh 0 2000 0755", "system/system/bin/x6871_display_bridge.sh")
         ensure_config_line(sfs, "system/system/etc/init/x6871_display_bridge.rc 0 0 0644", "system/system/etc/init/x6871_display_bridge.rc")
@@ -894,9 +915,10 @@ def main() -> int:
     cf_tmp.write_bytes(bytes(_enc))
     os.replace(cf_tmp, cf_path)
     os.chmod(cf_path, 0o644)
-    for fc in (pfc, sfc):
-        if fc.is_file():
-            ensure_config_line(fc, r"/system/etc/carrier(/.*)? u:object_r:system_file:s0", r"/system/etc/carrier")
+    if pfc.is_file():
+        ensure_config_line(pfc, r"/system/etc/carrier(/.*)? u:object_r:system_file:s0", r"/system/etc/carrier")
+    if sfc.is_file():
+        ensure_config_line(sfc, r"/system/system/etc/carrier(/.*)? u:object_r:system_file:s0", r"/system/system/etc/carrier")
     if sfs.is_file():
         ensure_config_line(sfs, "system/system/etc/carrier 0 0 0755", "system/system/etc/carrier ")
         ensure_config_line(sfs, "system/system/etc/carrier/customer_carrier_feature.json 0 0 0644", "system/system/etc/carrier/customer_carrier_feature.json")

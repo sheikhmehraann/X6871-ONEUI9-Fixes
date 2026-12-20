@@ -113,20 +113,26 @@ static int is_plain_usb(const char* s) {
 }
 
 static int s_latched_fast_mode = 0;
+static int s_offline_streak = 0;
 
 static int is_fast_or_hv_charger(int* out_is_pd_apdo) {
     char online_buf[32] = {0};
     char type_buf[64] = {0};
     char pd_buf[64] = {0};
+    char chg_mode_buf[64] = {0};
     char vbus_buf[32] = {0};
     char cur_buf[32] = {0};
     char cap_buf[32] = {0};
     if (out_is_pd_apdo) *out_is_pd_apdo = 0;
     if (read_real_sysfs("/sys/class/power_supply/charger/online", online_buf, sizeof(online_buf)) <= 0 ||
         parse_long_prefix(online_buf) != 1) {
-        s_latched_fast_mode = 0;
+        s_offline_streak++;
+        if (s_offline_streak >= 3) {
+            s_latched_fast_mode = 0;
+        }
         return 0;
     }
+    s_offline_streak = 0;
     read_real_sysfs("/sys/class/power_supply/charger/type", type_buf, sizeof(type_buf));
     long vbus_mv = 0;
     if (read_real_sysfs("/sys/devices/platform/charger/ADC_Charger_Voltage", vbus_buf, sizeof(vbus_buf)) > 0) {
@@ -144,7 +150,15 @@ static int is_fast_or_hv_charger(int* out_is_pd_apdo) {
     if (read_real_sysfs("/sys/devices/platform/charger/pd_type", pd_buf, sizeof(pd_buf)) > 0) {
         if (strstr(pd_buf, "pps") != 0 || strstr(pd_buf, "PPS") != 0 ||
             strstr(pd_buf, "apdo") != 0 || strstr(pd_buf, "pe5") != 0 ||
-            strstr(pd_buf, "PD") != 0) {
+            strstr(pd_buf, "PD") != 0 || strstr(pd_buf, "pd") != 0) {
+            s_latched_fast_mode = 2;
+            if (out_is_pd_apdo) *out_is_pd_apdo = 1;
+            return 2;
+        }
+    }
+    if (read_real_sysfs("/sys/devices/platform/charger/Charging_mode", chg_mode_buf, sizeof(chg_mode_buf)) > 0) {
+        if (strstr(chg_mode_buf, "PPS") != 0 || strstr(chg_mode_buf, "PE5") != 0 ||
+            strstr(chg_mode_buf, "PD") != 0) {
             s_latched_fast_mode = 2;
             if (out_is_pd_apdo) *out_is_pd_apdo = 1;
             return 2;

@@ -264,3 +264,22 @@ python src\stage_and_pack.py --debug-adb
 
 3. **Status bar signal bars (`src/seh_radio_sim_hal.cpp`, `src/build_seh_radio_sim_hal.py`)**:
    - Fixed `send_signal_level_info()` to use `FLAG_ONEWAY` (`1`) for `ISehRadioNetworkIndication.signalLevelInfoChanged` (tx `14`) and added a background `signal_bar_loop` (`100 ms` initial burst for `1s`, then every `5s`) so `SignalStrengthController` (`SSCtr-0`) receives `SignalBarInfo(4)` before `SIGNAL_STRENGTH` settles (`10528` bytes, verified `rc=0` and `SSCtr-0 : EVENT_SIGNAL_LEVEL_INFO_CHANGED - SignalBarInfo{ cdmaLevel=4 ... lteLevel=4 nrLevel=4 }`).
+
+## Round 23 (Generic SIM HAL + RilMonitor fix, 45W debounce, NowBar lockscreen animation, DPI/display bridge SAR labels, QTI loc_sys_service disable)
+
+1. **Generic `ISehRadioSim` HAL and `RilMonitor` crash fix (`src/seh_radio_sim_hal.cpp`, `src/build_seh_radio_sim_hal.py`)**:
+   - Removed all hardcoded ICCID and ATR strings from `seh_radio_sim_hal.cpp`. Slot presence now checks `vendor.gsm.ril.uicctype` / `vendor.gsm.ril.fulluicctype` (and `.2` for slot 2), leaving `iccid` and `atr` empty so `SubscriptionManagerService` uses the real ICCID/ATR from `mtkfusionrild`'s standard `IRadioSim` for any device and SIM card.
+   - Added `send_sim_not_supported_response()` (`SehRadioResponseInfo` error `6`, `REQUEST_NOT_SUPPORTED`) for unhandled `ISehRadioSim` transactions `2..12` (including `tx=3` `getPhonebookStorageInfo` which previously timed out `SemRIL`'s 60s `RilMonitor` watchdog and crashed `com.android.phone`).
+   - Rebuilt `vendor.samsung.hardware.radio.sim-service` (`10936` bytes, exit 0) and verified live on DSU (`mSimState[0]=LOADED`, `subId=1`, `ICCID: 89918600400111878214`, `SignalBarInfo` level 4).
+
+2. **45W Super Fast Charging consistency and Lockscreen NowBar animation (`src/build_health_shim.py`, `src/apply_snap_oneui_fixes.py`)**:
+   - Added `s_offline_streak >= 3` debounce before clearing `s_latched_fast_mode` in `is_fast_or_hv_charger()` so brief `charger/online` drops during PD/PPS renegotiation do not drop 45W mode, and added `Charging_mode` (`PPS`/`PE5`/`PD`) and lowercase `pd` checks (`32784` bytes, rebuilt exit 0, verified live on DSU).
+   - Found why `PowerUI.ChargingAnimationUI` failed to attach `ChargerNowBarView` on lockscreen (`attached=false`, `forceDismissOverlay` timeout): `NowBarItemManager.filterVisibleList` logged `notiShowStateOnLockscreen is false` because `lock_screen_show_notifications` was `0`. Verified live on DSU that `settings put secure lock_screen_show_notifications 1` makes `NowBar` attach (`attached=true`, `visibleList size = 1`) and play `onChargerAnimationEnd`. Added one-time initialization in `x6871_display_bridge.sh`.
+
+3. **DPI 480, Display Bridge (`refresh_rate_mode` in `secure`), and SAR `system_file_contexts` (`src/apply_snap_oneui_fixes.py`)**:
+   - Fixed `config/system_file_contexts` paths to use the SAR `/system/system/...` prefix for `x6871_display_bridge.sh`, `x6871_display_bridge.rc`, and `/system/system/etc/carrier(/.*)?` so `mkfs.erofs` no longer leaves them `u:object_r:unlabeled:s0` (which blocked `x6871_display_bridge.sh` from starting at boot).
+   - Moved `wm density 480` into `x6871_display_bridge.sh` after `sys.boot_completed=1` (`Override density: 480` verified live) and updated `refresh_rate_mode` lookup to read `settings get secure refresh_rate_mode` (OneUI 9 `SecSettings` writes `secure`, not `system`). Verified Eye Comfort (`Night display: Activated: true`, `Color temp: 3350`), Color Mode (`0` / `2`), and Refresh Rate (`60.0` / `120.0`) live on DSU.
+
+4. **Lockscreen PIN / Keyboard lag investigation (`src/apply_snap_oneui_fixes.py`)**:
+   - Live `logcat` during `ChooseLockGeneric` / `ChooseLockPassword` showed `system_server` binder stalls (`IKnoxGuardManager` 75211ms, `ISehKg30/default` and `ISehVaultKeeper/default` 1s `waitForService` loops) and `loc_sys_service` spinning every 1s waiting for Qualcomm `vendor.qti.gnss.ILocAidlGnss/default`. Disabled `loc_sys_service` in `system_ext/etc/init/loc_sys_service.rc` (`disabled`) and stopped it live on DSU.
+
