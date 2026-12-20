@@ -585,8 +585,9 @@ def main() -> int:
         ensure_config_line(sfs, "system/system/etc/init/x6871_fod_overlay.rc 0 0 0644", "system/system/etc/init/x6871_fod_overlay.rc")
         print("[fingerprint] installed libx6871_fod_overlay.so + init RC")
 
-    # 10b. Patch services.jar SemUdfpsHelper.getInDisplaySensorArea in-place so "nits" is ""
-    # instead of null (preserves 4-byte ZIP alignment and DEX v041 container header checksum).
+    # 10b. Patch services.jar SemUdfpsHelper.getInDisplaySensorArea in-place so "nits" is
+    # "FFFFFF" (0xaddb) instead of null/empty (preserves 4-byte ZIP alignment and DEX v041
+    # container header checksum, and avoids Color.parseColor("#ff") crash in BiometricSetting).
     svc_jar = pr / "system/system/framework/services.jar"
     if svc_jar.is_file():
         import hashlib as _hl, struct as _st, zlib as _zl
@@ -598,8 +599,8 @@ def main() -> int:
             if buf[30 : 30 + nlen] == b"classes.dex" and comp == 0 and csz == usz:
                 fsz, = _st.unpack_from("<I", buf, dex_off + 32)
                 off = dex_off + 0x53FF20
-                if buf[off : off + 4] == b"\x54\x11\xb0\x71":
-                    buf[off : off + 4] = b"\x1a\x01\x00\x00"
+                if buf[off : off + 4] in (b"\x54\x11\xb0\x71", b"\x1a\x01\x00\x00"):
+                    buf[off : off + 4] = b"\x1a\x01\xdb\xad"
                     buf[dex_off + 12 : dex_off + 32] = _hl.sha1(buf[dex_off + 32 : dex_off + fsz]).digest()
                     _st.pack_into("<I", buf, dex_off + 8, _zl.adler32(buf[dex_off + 12 : dex_off + fsz]) & 0xFFFFFFFF)
                     crc_new = _zl.crc32(buf[dex_off : dex_off + usz]) & 0xFFFFFFFF

@@ -307,6 +307,99 @@ static int32_t hook_session_on_transact(void* binder, uint32_t code, const void*
     return g_real_session_on_transact ? g_real_session_on_transact(binder, code, in, out) : -1;
 }
 
+// ndk::ScopedAStatus has a single AStatus* member and a non-trivial destructor,
+// so AAPCS64 returns it indirectly via x8. C++17/20 guaranteed copy elision
+// forwards the caller's x8 directly to real_fn without running our dtor.
+struct ScopedAStatusABI {
+    void* mStatus;
+    ScopedAStatusABI() : mStatus(nullptr) {}
+    ~ScopedAStatusABI() {}
+};
+
+extern "C" __attribute__((visibility("default")))
+ScopedAStatusABI _ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback7onErrorENS3_5ErrorEi(
+    void* self, int32_t error, int32_t vendorCode) {
+    using fn_t = ScopedAStatusABI (*)(void*, int32_t, int32_t);
+    static fn_t real_fn = nullptr;
+    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "_ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback7onErrorENS3_5ErrorEi");
+    deactivate_fod();
+    __android_log_print(ANDROID_LOG_INFO, kTag, "BpSessionCallback::onError(%d,%d) -> FOD inactive", error, vendorCode);
+    if (real_fn) return real_fn(self, error, vendorCode);
+    return ScopedAStatusABI{};
+}
+
+extern "C" __attribute__((visibility("default")))
+ScopedAStatusABI _ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback20onEnrollmentProgressEii(
+    void* self, int32_t enrollmentId, int32_t remaining) {
+    using fn_t = ScopedAStatusABI (*)(void*, int32_t, int32_t);
+    static fn_t real_fn = nullptr;
+    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "_ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback20onEnrollmentProgressEii");
+    if (remaining == 0) {
+        deactivate_fod();
+        __android_log_print(ANDROID_LOG_INFO, kTag, "BpSessionCallback::onEnrollmentProgress(remaining=0) -> FOD inactive");
+    }
+    if (real_fn) return real_fn(self, enrollmentId, remaining);
+    return ScopedAStatusABI{};
+}
+
+extern "C" __attribute__((visibility("default")))
+ScopedAStatusABI _ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback25onAuthenticationSucceededEiRKNS1_9keymaster17HardwareAuthTokenE(
+    void* self, int32_t enrollmentId, const void* hat) {
+    using fn_t = ScopedAStatusABI (*)(void*, int32_t, const void*);
+    static fn_t real_fn = nullptr;
+    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "_ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback25onAuthenticationSucceededEiRKNS1_9keymaster17HardwareAuthTokenE");
+    deactivate_fod();
+    __android_log_print(ANDROID_LOG_INFO, kTag, "BpSessionCallback::onAuthenticationSucceeded(%d) -> FOD inactive", enrollmentId);
+    if (real_fn) return real_fn(self, enrollmentId, hat);
+    return ScopedAStatusABI{};
+}
+
+extern "C" __attribute__((visibility("default")))
+ScopedAStatusABI _ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback15onSessionClosedEv(void* self) {
+    using fn_t = ScopedAStatusABI (*)(void*);
+    static fn_t real_fn = nullptr;
+    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "_ZN4aidl7android8hardware10biometrics11fingerprint17BpSessionCallback15onSessionClosedEv");
+    deactivate_fod();
+    if (real_fn) return real_fn(self);
+    return ScopedAStatusABI{};
+}
+
+extern "C" __attribute__((visibility("default")))
+int32_t _ZNK4aidl7android8hardware10biometrics11fingerprint11SensorProps13writeToParcelEP7AParcel(
+    void* self, void* parcel) {
+    using fn_t = int32_t (*)(void*, void*);
+    static fn_t real_fn = nullptr;
+    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "_ZNK4aidl7android8hardware10biometrics11fingerprint11SensorProps13writeToParcelEP7AParcel");
+    if (self) {
+        uint8_t* sensor_type = reinterpret_cast<uint8_t*>(reinterpret_cast<char*>(self) + 0x28);
+        if (*sensor_type != 3) {
+            __android_log_print(ANDROID_LOG_INFO, kTag, "SensorProps::writeToParcel: overriding sensorType %u -> 3 (UNDER_DISPLAY_OPTICAL)", *sensor_type);
+            *sensor_type = 3;
+        }
+    }
+    return real_fn ? real_fn(self, parcel) : -1;
+}
+
+extern "C" __attribute__((visibility("default")))
+int32_t _ZNK4aidl7android8hardware10biometrics11fingerprint14SensorLocation13writeToParcelEP7AParcel(
+    void* self, void* parcel) {
+    using fn_t = int32_t (*)(void*, void*);
+    static fn_t real_fn = nullptr;
+    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "_ZNK4aidl7android8hardware10biometrics11fingerprint14SensorLocation13writeToParcelEP7AParcel");
+    if (self) {
+        int32_t* loc_x = reinterpret_cast<int32_t*>(reinterpret_cast<char*>(self) + 0x04);
+        int32_t* loc_y = reinterpret_cast<int32_t*>(reinterpret_cast<char*>(self) + 0x08);
+        int32_t* loc_r = reinterpret_cast<int32_t*>(reinterpret_cast<char*>(self) + 0x0c);
+        if (*loc_x == 0 && *loc_y == 0) {
+            *loc_x = 540;
+            *loc_y = 2190;
+            *loc_r = 115;
+            __android_log_print(ANDROID_LOG_INFO, kTag, "SensorLocation::writeToParcel: overriding (0,0,0) -> (540,2190,115)");
+        }
+    }
+    return real_fn ? real_fn(self, parcel) : -1;
+}
+
 extern "C" __attribute__((visibility("default")))
 void* AIBinder_Class_define(const char* interfaceDescriptor,
                             void* (*onCreate)(void* args),
