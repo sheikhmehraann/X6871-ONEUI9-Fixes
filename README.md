@@ -334,6 +334,18 @@ python src\stage_and_pack.py --debug-adb
    - Live inspection showed `/odm/etc/build.prop` line 232 ended with `import /mnt/vendor/tr_manifest/build.prop` (mounted from the stock `tr_manifest` logical partition), which set `Infinix` / `X6871` across `ro.product.*`, `ro.product.vendor.*`, `ro.product.odm.*`, `ro.product.bootimage.*`, and `ro.product.vendor_dlkm.*` before `vendor/build.prop` could take effect.
    - Updated `apply_snap_oneui_fixes.py` to strip `import /mnt/vendor/tr_manifest/build.prop` from `odm/etc/build.prop` and explicitly write `samsung / m3q / m3qxxx / SM-S948B` for `ro.product.*`, `ro.build.product`, `ro.build.fingerprint`, `ro.product.bootimage.*`, `ro.product.vendor_dlkm.*`, and `ro.product.odm_dlkm.*` in `odm/etc/build.prop` (requires repacking `odm.img` to take effect at early boot).
 
+## Round 28 (Remove eSIM support and fix Mobile networks visibility in Settings)
+
+1. **Mobile networks missing in Settings -> Connections (`src/seh_radio_sim_hal.cpp`, `src/build_seh_radio_sim_hal.py`, `src/apply_snap_oneui_fixes.py`)**:
+   - `SecMobileNetworkPreferenceController.getAvailabilityStatus` in `SecSettings.apk` logged `isHideMobileNetworks: return true` (`remove mobile network by HideMobildeNetwork`) because `ConnectionsUtils.isDuosModel()` and `gsm.sim.currentcardstatus` (`"3"` for present, `"0"`/`"9"` for absent) were missing or empty.
+   - Added `__system_property_set("gsm.sim.currentcardstatus", ...)` in `seh_radio_sim_hal.cpp` (`getIccCardStatus`) computed dynamically from `vendor.gsm.ril.uicctype` / `.2` (`"3,0"` for SIM 1 only, `"3,3"` for dual SIM, `"0,3"` for SIM 2 only, `"0,0"` for no SIM), and set `ro.multisim.simslotcount=2` in `system/system/build.prop`.
+
+2. **Remove eSIM support (`src/apply_snap_oneui_fixes.py`)**:
+   - `pm list features` exposed `android.hardware.telephony.euicc` and `android.hardware.telephony.euicc.mep` from `/system/etc/permissions/privapp-permissions-com.samsung.euicc*.xml`, alongside `EsimClient`, `EsimKeyString`, `EuiccGoogle`, and `EuiccService` in `/system/priv-app/`.
+   - Updated `apply_snap_oneui_fixes.py` to remove those four eSIM priv-app directories and their permission/default-permission/autoinstall/sysconfig XML files, in addition to setting `nfc.product.support.esim=0` in `vendor/build.prop`.
+   - Also populated `customer_carrier_feature.json` with all canonical IDs parsed from `carrier_canonical_id_list.json` so `SemCarrierFeature` matches any SIM card.
+
+
 
 
 

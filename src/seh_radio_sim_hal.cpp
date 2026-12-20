@@ -27,6 +27,7 @@ int32_t AParcel_setDataPosition(void* parcel, int32_t pos);
 
 int __android_log_print(int prio, const char* tag, const char* fmt, ...);
 int __system_property_get(const char* name, char* value);
+int __system_property_set(const char* name, const char* value);
 size_t strlen(const char* s);
 int pthread_mutex_lock(void* m);
 int pthread_mutex_unlock(void* m);
@@ -112,15 +113,34 @@ static void send_icc_card_status_response(SlotState* st, int32_t serial) {
     }
 
     char uicctype[64] = {0};
+    char uicc1[64] = {0};
+    char uicc2[64] = {0};
     char preiccid[64] = {0};
     char iccid[64] = {0};
+    __system_property_get("vendor.gsm.ril.uicctype", uicc1);
+    if (uicc1[0] == '\0') __system_property_get("vendor.gsm.ril.fulluicctype", uicc1);
+    __system_property_get("vendor.gsm.ril.uicctype.2", uicc2);
+    if (uicc2[0] == '\0') __system_property_get("vendor.gsm.ril.fulluicctype.2", uicc2);
+
+    char card_status[8] = {
+        (char)((uicc1[0] != '\0') ? '3' : '0'),
+        ',',
+        (char)((uicc2[0] != '\0') ? '3' : '0'),
+        '\0',
+    };
+    __system_property_set("gsm.sim.currentcardstatus", card_status);
+
     if (st->slot_id == 0) {
-        __system_property_get("vendor.gsm.ril.uicctype", uicctype);
-        if (uicctype[0] == '\0') __system_property_get("vendor.gsm.ril.fulluicctype", uicctype);
+        for (size_t i = 0; i < sizeof(uicctype); i++) {
+            uicctype[i] = uicc1[i];
+            if (uicc1[i] == '\0') break;
+        }
         __system_property_get("gsm.sim.preiccid_0", preiccid);
     } else {
-        __system_property_get("vendor.gsm.ril.uicctype.2", uicctype);
-        if (uicctype[0] == '\0') __system_property_get("vendor.gsm.ril.fulluicctype.2", uicctype);
+        for (size_t i = 0; i < sizeof(uicctype); i++) {
+            uicctype[i] = uicc2[i];
+            if (uicc2[i] == '\0') break;
+        }
         __system_property_get("gsm.sim.preiccid_1", preiccid);
     }
     bool present = (uicctype[0] != '\0');

@@ -44,6 +44,7 @@ void __libc_init(void* raw_args, void (*onexit)(void), int (*slingshot)(int, cha
 void _exit(int c) { for (;;) {} }
 size_t strlen(const char* s) { return 0; }
 int __system_property_get(const char* n, char* v) { return 0; }
+int __system_property_set(const char* n, const char* v) { return 0; }
 int pthread_mutex_lock(void* m) { return 0; }
 int pthread_mutex_unlock(void* m) { return 0; }
 int pthread_create(void* t, const void* a, void* (*fn)(void*), void* arg) { return 0; }

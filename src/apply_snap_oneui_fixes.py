@@ -933,31 +933,34 @@ def main() -> int:
     # native "5G only" (NR Only) in TelephonyUI Network mode menu without APK patching.
     _salts = [65, 197, 33, 222, 107, 28, 149, 55, 78, 17, 175, 6, 176, 135, 221, 233, 72, 122, 193, 213, 68, 119, 178, 145, 196, 31, 60, 57, 92, 168, 156, 187, 150, 91, 69, 93, 110, 23, 93, 53, 212, 205, 64, 176, 46, 2, 252, 12, 211, 80, 212, 221, 145, 228, 190, 140, 39, 2, 229, 211, 204, 125, 39, 66, 166, 63, 151, 189, 84, 199, 252, 252, 101, 166, 81, 10, 223, 1, 67, 199, 185, 18, 182, 102, 96, 167, 64, 239, 54, 162, 172, 190, 14, 119, 121, 2, 178, 177, 89, 63, 93, 109, 178, 205, 66, 220, 32, 86, 3, 198, 241, 92, 58, 2, 167, 176, 243, 255, 122, 252, 48, 63, 212, 59, 100, 214, 211, 59, 249, 239, 202, 34, 202, 71, 192, 230, 169, 176, 239, 212, 218, 144, 70, 10, 150, 95, 232, 252, 138, 45, 171, 243, 85, 25, 154, 137, 13, 219, 116, 46, 187, 59, 42, 166, 218, 151, 101, 137, 220, 97, 253, 194, 165, 159, 131, 17, 14, 106, 184, 137, 99, 111, 20, 18, 229, 113, 64, 232, 74, 196, 156, 26, 56, 212, 186, 12, 205, 156, 224, 245, 26, 48, 139, 98, 163, 51, 231, 177, 225, 97, 87, 151, 192, 7, 243, 155, 33, 134, 5, 152, 89, 212, 139, 63, 176, 250, 185, 146, 227, 151, 116, 107, 163, 91, 215, 243, 20, 141, 178, 43, 79, 134, 6, 102, 224, 52, 138, 205, 72, 152, 41, 218, 124, 72, 130, 221]
     _shifts = [1, 1, 0, 2, 2, 4, 5, 0, 4, 7, 1, 6, 5, 3, 3, 1, 2, 5, 0, 6, 2, 2, 4, 2, 2, 3, 0, 2, 1, 2, 4, 3, 4, 0, 0, 0, 3, 5, 3, 1, 6, 5, 6, 1, 1, 1, 0, 0, 3, 2, 7, 7, 5, 6, 7, 3, 5, 1, 0, 7, 6, 3, 6, 5, 4, 5, 3, 5, 1, 3, 3, 1, 5, 4, 1, 0, 0, 2, 6, 6, 6, 6, 4, 0, 1, 1, 0, 5, 5, 4, 2, 4, 6, 1, 7, 1, 2, 1, 1, 6, 5, 4, 7, 6, 5, 1, 6, 7, 0, 2, 6, 3, 1, 7, 1, 1, 7, 4, 0, 4, 2, 5, 3, 1, 1, 5, 6, 0, 3, 5, 3, 6, 5, 7, 2, 5, 6, 6, 2, 2, 3, 6, 0, 4, 3, 2, 0, 2, 2, 3, 5, 3, 3, 2, 5, 5, 5, 1, 3, 1, 1, 1, 4, 5, 1, 6, 2, 4, 7, 1, 4, 6, 0, 6, 4, 3, 2, 6, 1, 6, 3, 2, 1, 6, 7, 3, 2, 1, 1, 5, 6, 7, 2, 2, 2, 7, 4, 6, 7, 5, 3, 1, 4, 2, 7, 1, 6, 2, 4, 1, 5, 6, 5, 4, 5, 0, 1, 1, 6, 3, 7, 2, 0, 2, 5, 0, 1, 3, 3, 2, 6, 7, 7, 2, 5, 6, 0, 4, 1, 2, 5, 3, 7, 6, 5, 2, 5, 2, 0, 1, 3, 1, 4, 3, 4, 2]
+    _cids = {-1, 0, 2018, 30310}
+    _cid_list_path = pr / "system/system/etc/carrier/carrier_canonical_id_list.json"
+    if _cid_list_path.is_file():
+        try:
+            _cenc = _cid_list_path.read_bytes()
+            _cdec = bytearray(len(_cenc))
+            for _i, _b in enumerate(_cenc):
+                _k = _i % 256
+                _s = _shifts[_k]
+                _x = ((_b << _s) | (_b >> (8 - _s))) & 0xFF if _s else _b
+                _cdec[_i] = _x ^ _salts[_k]
+            _clist = json.loads(gzip.decompress(bytes(_cdec)).decode("utf-8"))
+            for _c in _clist.get("carrier", []):
+                if "canonical_id" in _c:
+                    _cids.add(int(_c["canonical_id"]))
+        except Exception as _exc:
+            print(f"[carrier] warn: could not parse carrier_canonical_id_list.json: {_exc}")
+    _feat_all = {
+        "CarrierFeature_Common_CarrierGroup": "UKN",
+        "CarrierFeature_VoiceCall_ConfigNetworkList": "ADD_5GONLY",
+    }
     _cf_data = {
         "version": "1",
         "mapped_cid_version": "1",
         "default": {
-            "feature": {
-                "CarrierFeature_Common_CarrierGroup": "UKN",
-                "CarrierFeature_VoiceCall_ConfigNetworkList": "ADD_5GONLY",
-            }
+            "feature": _feat_all
         },
-        "specific": [
-            {
-                "canonical_id": -1,
-                "feature": {
-                    "CarrierFeature_Common_CarrierGroup": "UKN",
-                    "CarrierFeature_VoiceCall_ConfigNetworkList": "ADD_5GONLY",
-                },
-            },
-            {
-                "canonical_id": 0,
-                "feature": {
-                    "CarrierFeature_Common_CarrierGroup": "UKN",
-                    "CarrierFeature_VoiceCall_ConfigNetworkList": "ADD_5GONLY",
-                },
-            },
-        ],
+        "specific": [{"canonical_id": _cid, "feature": _feat_all} for _cid in sorted(_cids)],
         "customer": [
             {
                 "carrier_group": "UKN",
@@ -1019,11 +1022,35 @@ def main() -> int:
         ensure_config_line(sys_bp, "mdc.matched_code2=UKN", "mdc.matched_code2=")
         ensure_config_line(sys_bp, "ro.surface_flinger.use_color_management=true", "ro.surface_flinger.use_color_management=")
         ensure_config_line(sys_bp, "ro.surface_flinger.has_wide_color_display=true", "ro.surface_flinger.has_wide_color_display=")
+        ensure_config_line(sys_bp, "ro.multisim.simslotcount=2", "ro.multisim.simslotcount=")
     vendor_bp = sr / "vendor/build.prop"
     if vendor_bp.is_file():
         ensure_config_line(vendor_bp, "nfc.product.support.esim=0", "nfc.product.support.esim=")
         ensure_config_line(vendor_bp, "ro.telephony.sim_slots.count=2", "ro.telephony.sim_slots.count=")
-    print("[carrier] installed encoded customer_carrier_feature.json (ADD_5GONLY) + persist.radio.def_network=26,26")
+
+    # Remove eSIM APKs, permission XMLs, and euicc feature declarations so Android does not expose eSIM.
+    for esim_rel in (
+        "system/system/priv-app/EsimClient",
+        "system/system/priv-app/EsimKeyString",
+        "system/system/priv-app/EuiccGoogle",
+        "system/system/priv-app/EuiccService",
+        "system/system/etc/permissions/privapp-permissions-com.samsung.euicc.xml",
+        "system/system/etc/permissions/privapp-permissions-com.samsung.euicc.mep.xml",
+        "system/system/etc/permissions/privapp-permissions-com.samsung.android.app.esimkeystring.xml",
+        "system/system/etc/permissions/privapp-permissions-com.samsung.android.app.telephonyui.esimclient.xml",
+        "system/system/etc/permissions/privapp-permissions-google-euicc.xml",
+        "system/system/etc/default-permissions/default-permissions-com.google.android.euicc.xml",
+        "system/system/etc/autoinstalls/autoinstalls-com.google.android.euicc.xml",
+        "system/system/etc/sysconfig/preinstalled-packages-com.samsung.euicc.xml",
+        "system/system/etc/sysconfig/preinstalled-packages-com.samsung.android.app.esimkeystring.xml",
+        "system/system/etc/sysconfig/preinstalled-packages-com.samsung.android.app.telephonyui.esimclient.xml",
+    ):
+        ep = pr / esim_rel
+        if ep.is_dir():
+            shutil.rmtree(ep, ignore_errors=True)
+        elif ep.is_file():
+            ep.unlink(missing_ok=True)
+    print("[carrier] removed eSIM packages/euicc features + installed customer_carrier_feature.json (ADD_5GONLY)")
 
     # Full Samsung identity in vendor/build.prop and odm/etc/build.prop
     sam_fp = "samsung/m3qxxx/m3q:17/CP2A.260605.016/S948BXXS7BZL3:user/release-keys"
