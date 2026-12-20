@@ -313,6 +313,21 @@ python src\stage_and_pack.py --debug-adb
    - Updated `seh_radio_sim_hal.cpp` `getIccCardStatus()` to set `appType` (`APPTYPE_SIM=1` vs `APPTYPE_USIM=2`) and `appLabelPtr` dynamically from `vendor.gsm.ril.uicctype` / `.2` while returning `CARDSTATE_ABSENT` (`0`) with `applications.length = 0` when a slot is empty (such as uninserted SIM 2).
    - Repacked only the three modified images (`system.img`, `system_ext.img`, `vendor.img`) via `stage_and_pack.py --debug-adb --only system,system_ext,vendor` to `/storage/emulated/0/DNA/DNA_ONEUI-SNAP-Out/` (`fsck.erofs` and loop-mount verified, exit `0`, not copied to `/data/gsi/dsu/dsu/`).
 
+## Round 26 (Health launcher preload, SIM Manager / eSIM prop fix, and 5G Only Network Mode)
+
+1. **Charging shim preload (`src/build_health_launcher.py`, `src/stage_and_pack.py`, `src/apply_snap_oneui_fixes.py`)**:
+   - `vendor.samsung.hardware.health-service` ran on DSU without `libseh_health_shim.so` mapped because `health_launcher` was never built or pushed by `stage_and_pack.py`.
+   - Added `src/build_health_launcher.py` (sets `LD_PRELOAD=/vendor/lib64/libseh_health_shim.so` and execs `vendor.samsung.hardware.health-service`) and wired it into `stage_and_pack.py` and `apply_snap_oneui_fixes.py`. Verified live on DSU via bind-mounted `health_launcher_live`: `libseh_health_shim.so` mapped into `health_real`, restoring `Max charging current: 500000`, `Max charging voltage: 5000000`, and `Charge counter: 4150000..4450000`.
+
+2. **SIM Manager error and eSIM property (`src/apply_snap_oneui_fixes.py`)**:
+   - `SimCardMgrActivity` aborted with "Cannot connect to SIM" because `FT.SimUtilFeature` saw `radioStateForLogicalSlot2 = 2` (`RADIO_UNAVAILABLE`) while `nfc.product.support.esim` was still `1` (`vendor/build.prop` had no existing `nfc.product.support.esim=` line for `id_map` to replace).
+   - Updated `apply_snap_oneui_fixes.py` to append `nfc.product.support.esim=0` and `ro.telephony.sim_slots.count=2` to `vendor/build.prop` via `ensure_config_line`. Verified live on DSU after restarting `vendor.ril-daemon-mtk`: SIM 1 registered (`Jio True5G`, `NR_SA`, `mDataConnectionState=2`), slot 2 reported `POWER_OFF`, and `SimCardMgrActivity` opened cleanly with no error toast.
+
+3. **5G Only / CarrierFeature (`src/apply_snap_oneui_fixes.py`)**:
+   - `NetworkModeData` (`La4/c;->a` in `TelephonyUI.apk`) logged `defNetwork(0)` because `/system/etc/init/init.rilcommon.rc` copied `ro.telephony.default_network` (`32,32,32,32`) into `ro.ril.def_network_after_check_tdscdma`, breaking `SemSystemProperties.getInt`.
+   - Commented out the `init.rilcommon.rc` overwrite in `apply_snap_oneui_fixes.py`, set `ro.ril.def_network_after_check_tdscdma=26`, `mdc.matched_code=UKN`, and `mdc.matched_code2=UKN` in `system/system/build.prop`, and added a `"default"` block to `customer_carrier_feature.json`.
+
+
 
 
 

@@ -219,11 +219,13 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="snap_pack_bins_") as td:
         td_path = Path(td)
         shim_bin = td_path / "libseh_health_shim.so"
+        launcher_bin = td_path / "health_launcher"
         ril_bin = td_path / "libmtkrillog.so"
         sim_bin = td_path / "vendor.samsung.hardware.radio.sim-service"
         bt_bin = td_path / "vendor.samsung.hardware.bluetooth-service"
         for script, out_p in (
             (HERE / "build_health_shim.py", shim_bin),
+            (HERE / "build_health_launcher.py", launcher_bin),
             (HERE / "build_ril_sim_kick.py", ril_bin),
             (HERE / "build_seh_radio_sim_hal.py", sim_bin),
             (HERE / "build_seh_bluetooth_hal.py", bt_bin),
@@ -238,6 +240,7 @@ def main() -> int:
             REPO_ROOT / "system/system/etc/cgroups.json",
             REPO_ROOT / "odm/etc/selinux/debug_adb_root.cil",
             shim_bin,
+            launcher_bin,
             ril_bin,
             sim_bin,
             bt_bin,

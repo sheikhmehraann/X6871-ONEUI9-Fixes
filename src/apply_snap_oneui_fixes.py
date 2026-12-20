@@ -318,6 +318,10 @@ def main() -> int:
     if shim_src.is_file():
         copy_unlink(shim_src, sr / "vendor/lib64/libseh_health_shim.so", 0o644)
 
+    launcher_src = work_dir / "health_launcher"
+    if launcher_src.is_file():
+        copy_unlink(launcher_src, sr / "vendor/bin/hw/health_launcher", 0o755)
+
     # Switch health RC to health_launcher (sets LD_PRELOAD=libseh_health_shim.so
     # without AT_SECURE stripping it) -> execs vendor.samsung.hardware.health-service.
     hrc = sr / "vendor/etc/init/android.hardware.health-service.example.rc"
@@ -932,6 +936,12 @@ def main() -> int:
     _cf_data = {
         "version": "1",
         "mapped_cid_version": "1",
+        "default": {
+            "feature": {
+                "CarrierFeature_Common_CarrierGroup": "UKN",
+                "CarrierFeature_VoiceCall_ConfigNetworkList": "ADD_5GONLY",
+            }
+        },
         "specific": [
             {
                 "canonical_id": -1,
@@ -979,14 +989,40 @@ def main() -> int:
     if sfs.is_file():
         ensure_config_line(sfs, "system/system/etc/carrier 0 0 0755", "system/system/etc/carrier ")
         ensure_config_line(sfs, "system/system/etc/carrier/customer_carrier_feature.json 0 0 0644", "system/system/etc/carrier/customer_carrier_feature.json")
+    ril_rc = pr / "system/system/etc/init/init.rilcommon.rc"
+    if ril_rc.is_file():
+        rc_lines = []
+        skip_set_td = False
+        for line in read_text(ril_rc).splitlines():
+            s = line.strip()
+            if s.startswith("on property:ro.telephony.default_network=*") or s.startswith("on property:ro.ril.def_network_after_check_tdscdma=*"):
+                rc_lines.append("# " + line)
+                skip_set_td = True
+                continue
+            if skip_set_td and (s.startswith("setprop ro.ril.def_network_after_check_tdscdma") or s.startswith("setprop ro.telephony.default_network")):
+                rc_lines.append("# " + line)
+                skip_set_td = False
+                continue
+            skip_set_td = False
+            rc_lines.append(line)
+        write_text_atomic(ril_rc, "\n".join(rc_lines) + "\n")
+        print("[carrier] prevented init.rilcommon.rc from overwriting ro.ril.def_network_after_check_tdscdma")
+
     sys_bp = pr / "system/system/build.prop"
     if sys_bp.is_file():
         ensure_config_line(sys_bp, "persist.radio.def_network=26,26", "persist.radio.def_network=")
+        ensure_config_line(sys_bp, "ro.ril.def_network_after_check_tdscdma=26", "ro.ril.def_network_after_check_tdscdma=")
         ensure_config_line(sys_bp, "persist.sys.nw_path=/system/etc/carrier", "persist.sys.nw_path=")
         ensure_config_line(sys_bp, "mdc.system.nw_path=/system/etc/carrier", "mdc.system.nw_path=")
         ensure_config_line(sys_bp, "persist.sys.matched_code=UKN", "persist.sys.matched_code=")
+        ensure_config_line(sys_bp, "mdc.matched_code=UKN", "mdc.matched_code=")
+        ensure_config_line(sys_bp, "mdc.matched_code2=UKN", "mdc.matched_code2=")
         ensure_config_line(sys_bp, "ro.surface_flinger.use_color_management=true", "ro.surface_flinger.use_color_management=")
         ensure_config_line(sys_bp, "ro.surface_flinger.has_wide_color_display=true", "ro.surface_flinger.has_wide_color_display=")
+    vendor_bp = sr / "vendor/build.prop"
+    if vendor_bp.is_file():
+        ensure_config_line(vendor_bp, "nfc.product.support.esim=0", "nfc.product.support.esim=")
+        ensure_config_line(vendor_bp, "ro.telephony.sim_slots.count=2", "ro.telephony.sim_slots.count=")
     print("[carrier] installed encoded customer_carrier_feature.json (ADD_5GONLY) + persist.radio.def_network=26,26")
 
     # Full Samsung identity in vendor/build.prop and odm/etc/build.prop
