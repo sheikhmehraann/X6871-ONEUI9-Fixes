@@ -623,6 +623,22 @@ def main() -> int:
         elif tmp_jar.exists():
             tmp_jar.unlink()
 
+    # 10c. Disable Samsung bootchecker (rescueparty_by_bootchecker R2) so soft reboots
+    # and live framework/HAL tests do not reboot DSU back to stock.
+    bc_rc = pr / "system/system/etc/init/bootchecker.rc"
+    if bc_rc.is_file():
+        bc_lines = []
+        for l in read_text(bc_rc).splitlines():
+            s = l.strip()
+            if s in ("restart bootchecker", "start bootchecker-bootc"):
+                bc_lines.append("# " + l)
+                continue
+            bc_lines.append(l)
+            if s.startswith("service bootchecker ") or s.startswith("service bootchecker-bootc "):
+                bc_lines.append("    disabled")
+        write_text_atomic(bc_rc, "\n".join(bc_lines) + "\n")
+        print("[bootchecker.rc] disabled bootchecker and bootchecker-bootc")
+
     # 11. Disable fabric_crypto (SIGABRT: Not found Fkeymaster service).
     fab_rc = pr / "system/system/etc/init/fabric_crypto.rc"
     if fab_rc.is_file():
