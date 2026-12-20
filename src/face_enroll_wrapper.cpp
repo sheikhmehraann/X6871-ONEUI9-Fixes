@@ -621,8 +621,10 @@ static void wrap_notify(const void* msg) {
             memcpy(&remaining, reinterpret_cast<const uint8_t*>(msg) + 0x0c, sizeof(remaining));
             LOGI("notify FACE_ENROLLING remaining=%d", remaining);
             if (remaining > 0) {
-                int32_t scaled = (remaining >= 5) ? 80 : (remaining * 20 - 10);
-                if (scaled < 5) scaled = 5;
+                if (remaining >= 5) {
+                    return;
+                }
+                int32_t scaled = remaining * 20; // 4->80(20%), 3->60(40%), 2->40(60%), 1->20(80%)
                 alignas(8) uint8_t out_msg[96];
                 memcpy(out_msg, msg, sizeof(out_msg));
                 memcpy(out_msg + 0x0c, &scaled, sizeof(scaled));

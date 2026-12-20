@@ -378,9 +378,9 @@ python src\stage_and_pack.py --debug-adb
    - Built a fast-fail `lib.engmodejni.samsung.so` (`13672` bytes) that returns `-1` / `0` / `NULL` immediately without blocking on `ISehEngmode/default`.
    - Verified live on DSU: `ChooseLockGenericFragment` -> `ConfirmDeviceCredentialBaseActivity` opened in ~`148ms` with zero hang.
 
-2. **Face enrollment 95% default progress (`src/face_enroll_wrapper.cpp`, `src/build_face_wrapper.py`)**:
-   - `FaceEnrollActivity$6.onEnrollmentProgress` in `BiometricSetting.apk` computes `percent = 100 - remaining`. Transsion `face.stock.so` reports `remaining = 5..0`, so the first frame jumped straight to `95%` (`100 - 5`).
-   - Built `face.default.so` (`55640` bytes) from `face_enroll_wrapper.cpp` to scale `remaining` (`5 -> 80`, `4 -> 60`, `3 -> 40`, `2 -> 20`, `1 -> 10`, `0 -> 0`).
-   - Verified live on DSU: `FaceVirtualHalEngine: onEnrollResult(fid=1),(remaining=80)` -> `BSS_FaceEnrollActivity: onEnrollmentProgress : 20`, and enrollment properly waits for a real face instead of finishing in 2 seconds.
+2. **Face enrollment 95% / 20% default progress (`src/face_enroll_wrapper.cpp`, `src/build_face_wrapper.py`)**:
+   - `FaceEnrollActivity$6.onEnrollmentProgress` in `BiometricSetting.apk` computes `percent = 100 - remaining`. Transsion `face.stock.so` emits `remaining = 5` on the initial frame before any face is detected (`5 -> 4 -> 3 -> 2 -> 1 -> 0`).
+   - Built `face.default.so` (`55576` bytes) from `face_enroll_wrapper.cpp` to suppress `remaining >= 5` and scale `4..1` to `80, 60, 40, 20` (`20%, 40%, 60%, 80%`, then `0 -> 100%`).
+   - Verified live on DSU: `FaceEnrollActivity` (`uiautomator` dump) starts at `0 %` (`Position your face in the frame`) and waits for a real face.
 
 
