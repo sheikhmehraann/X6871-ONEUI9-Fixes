@@ -21,7 +21,9 @@ int32_t AIBinder_transact(void* binder, uint32_t code, void** in, void** out, ui
 void* AIBinder_getUserData(void* binder);
 
 int32_t AParcel_readInt32(const void* parcel, int32_t* value);
+int32_t AParcel_readInt64(const void* parcel, int64_t* value);
 int32_t AParcel_writeInt32(void* parcel, int32_t value);
+int32_t AParcel_writeInt64(void* parcel, int64_t value);
 int32_t AParcel_writeBool(void* parcel, bool value);
 int32_t AParcel_writeString(void* parcel, const char* str, int32_t length);
 int32_t AParcel_writeByteArray(void* parcel, const int8_t* arrayData, int32_t length);
@@ -75,6 +77,46 @@ static int32_t on_seh_session_transact(void* binder, uint32_t code, const void* 
         case 16777214u: { // getInterfaceHash
             AParcel_writeInt32(out, 0);
             AParcel_writeString(out, "notfrozen", 9);
+            return 0;
+        }
+        case 1u:  // authenticate(long opId, int secMode, byte[] fido)
+        case 13u: // authenticateWithNativeHandle
+        case 16u: // authenticateWithSurface
+        {
+            int64_t op_id = 0;
+            AParcel_readInt64(in, &op_id);
+            if (!real_session) {
+                AParcel_writeInt32(out, -32);
+                return 0;
+            }
+            void* rin = nullptr;
+            void* rout = nullptr;
+            int32_t st = AIBinder_prepareTransaction(real_session, &rin);
+            if (st == 0) {
+                AParcel_writeInt64(rin, op_id);
+                st = AIBinder_transact(real_session, 5u /* ISession::authenticate */, &rin, &rout, 0);
+            }
+            if (st != 0 || !rout) {
+                __android_log_print(ANDROID_LOG_ERROR, kTag, "ISession::authenticate failed st=%d", st);
+                if (rout) AParcel_delete(rout);
+                AParcel_writeInt32(out, st != 0 ? st : -1);
+                return 0;
+            }
+            int32_t aidl_st = 0;
+            AParcel_readInt32(rout, &aidl_st);
+            void* cancel_sig = nullptr;
+            if (aidl_st == 0) {
+                AParcel_readStrongBinder(rout, &cancel_sig);
+            }
+            AParcel_delete(rout);
+            __android_log_print(ANDROID_LOG_INFO, kTag,
+                                "ISehSession::authenticate(tx=%u, opId=%lld) -> aidl_st=%d cancel=%p",
+                                code, (long long)op_id, aidl_st, cancel_sig);
+            AParcel_writeInt32(out, aidl_st);
+            if (aidl_st == 0) {
+                AParcel_writeStrongBinder(out, cancel_sig);
+            }
+            if (cancel_sig) AIBinder_decStrong(cancel_sig);
             return 0;
         }
         case 2u: { // getWrappedData() -> byte[]

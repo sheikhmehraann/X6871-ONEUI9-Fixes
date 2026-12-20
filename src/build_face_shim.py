@@ -72,7 +72,9 @@ int32_t AIBinder_prepareTransaction(void* b, void** in) { return 0; }
 int32_t AIBinder_transact(void* b, uint32_t c, void** in, void** out, uint32_t f) { return 0; }
 void* AIBinder_getUserData(void* b) { return 0; }
 int32_t AParcel_readInt32(const void* p, int32_t* v) { return 0; }
+int32_t AParcel_readInt64(const void* p, int64_t* v) { return 0; }
 int32_t AParcel_writeInt32(void* p, int32_t v) { return 0; }
+int32_t AParcel_writeInt64(void* p, int64_t v) { return 0; }
 int32_t AParcel_writeBool(void* p, _Bool v) { return 0; }
 int32_t AParcel_writeString(void* p, const char* s, int32_t l) { return 0; }
 int32_t AParcel_writeByteArray(void* p, const int8_t* d, int32_t l) { return 0; }
