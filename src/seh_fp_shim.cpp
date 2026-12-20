@@ -122,6 +122,14 @@ static void send_session_pointer_up(void* session) {
     if (out) AParcel_delete(out);
 }
 
+static void write_proc_str(const char* path, const char* val) {
+    int fd = open(path, O_WRONLY);
+    if (fd >= 0) {
+        write(fd, val, strlen(val));
+        close(fd);
+    }
+}
+
 static void set_hbm_overlay(int on) {
     struct {
         uint16_t sun_family;
@@ -175,6 +183,7 @@ static void* fod_touch_thread(void* arg) {
             if (!g_fod_active || !g_active_session) {
                 if (fod_sent_down && g_active_session) {
                     set_hbm_overlay(0);
+                    write_proc_str("/sys/kernel/tran_display/lcm_hbm_state", "0");
                     send_session_pointer_up(g_active_session);
                 }
                 fod_sent_down = 0;
@@ -185,13 +194,15 @@ static void* fod_touch_thread(void* arg) {
             int in_fod = (x_px >= 380 && x_px <= 700 && y_px >= 2030 && y_px <= 2360);
             if (finger_down && in_fod && !fod_sent_down) {
                 fod_sent_down = 1;
-                set_hbm_overlay(1);
-                usleep(20000);
                 send_session_pointer_down(g_active_session, x_px, y_px);
+                usleep(15000);
+                set_hbm_overlay(1);
+                write_proc_str("/sys/kernel/tran_display/lcm_hbm_state", "1");
             } else if ((!finger_down || !in_fod) && fod_sent_down) {
                 fod_sent_down = 0;
-                set_hbm_overlay(0);
                 send_session_pointer_up(g_active_session);
+                write_proc_str("/sys/kernel/tran_display/lcm_hbm_state", "0");
+                set_hbm_overlay(0);
             }
         }
     }
@@ -201,14 +212,6 @@ static void* fod_touch_thread(void* arg) {
 static void* hook_session_on_create(void* args) {
     void* res = g_real_session_on_create ? g_real_session_on_create(args) : args;
     return res;
-}
-
-static void write_proc_str(const char* path, const char* val) {
-    int fd = open(path, O_WRONLY);
-    if (fd >= 0) {
-        write(fd, val, strlen(val));
-        close(fd);
-    }
 }
 
 static void send_tran_ext_cmd(int32_t cmd, int32_t param) {
@@ -232,6 +235,7 @@ static void send_tran_ext_cmd(int32_t cmd, int32_t param) {
 
 static void hook_session_on_destroy(void* userData) {
     g_fod_active = 0;
+    write_proc_str("/sys/kernel/tran_display/lcm_hbm_state", "0");
     set_hbm_overlay(0);
     g_active_session = nullptr;
     send_tran_ext_cmd(10, 0);
