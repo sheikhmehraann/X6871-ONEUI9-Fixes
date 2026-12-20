@@ -571,7 +571,13 @@ def main() -> int:
             "    group graphics system\n"
             "    seclabel u:r:shell:s0\n\n"
             "on property:init.svc.zygote=restarting\n"
-            "    restart vendor.ril-daemon-mtk\n",
+            "    restart vendor.ril-daemon-mtk\n"
+            "    restart x6871_fod_overlay\n\n"
+            "on property:init.svc.zygote=stopping\n"
+            "    restart vendor.ril-daemon-mtk\n"
+            "    restart x6871_fod_overlay\n\n"
+            "on property:init.svc.surfaceflinger=restarting\n"
+            "    restart x6871_fod_overlay\n",
         )
         os.chmod(fod_rc, 0o644)
         pfc = pr / "system/system/etc/selinux/plat_file_contexts"

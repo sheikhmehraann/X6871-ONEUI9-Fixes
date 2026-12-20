@@ -13,6 +13,7 @@ int listen(int sockfd, int backlog);
 int accept(int sockfd, void* addr, uint32_t* addrlen);
 long read(int fd, void* buf, size_t count);
 int close(int fd);
+void _exit(int status);
 unsigned int sleep(unsigned int seconds);
 int pthread_create(unsigned long* thread, const void* attr, void* (*start_routine)(void*), void* arg);
 int pthread_detach(unsigned long thread);
@@ -186,8 +187,12 @@ static void* overlay_thread(void*) {
             } else {
                 tx_hide(tx, sc_sp);
             }
-            tx_apply(tx, false, true);
+            int32_t trc = tx_apply(tx, false, true);
             if (tx_dtor) tx_dtor(tx);
+            if (trc != 0) {
+                __android_log_print(ANDROID_LOG_ERROR, kTag, "tx_apply failed rc=%d (SurfaceFlinger restarted), exiting for respawn", trc);
+                _exit(1);
+            }
             __android_log_print(ANDROID_LOG_INFO, kTag, "X6871FodHbm -> %c", cmd);
         }
         close(cli);
