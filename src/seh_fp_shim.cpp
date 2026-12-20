@@ -51,6 +51,7 @@ static const char* kTag = "SEH_FP_SHIM";
 static const char* kSehFpDesc = "vendor.samsung.hardware.biometrics.fingerprint.ISehFingerprint";
 static const char* kSessionDesc = "android.hardware.biometrics.fingerprint.ISession";
 static const char* kExSessionDesc = "vendor.hardware.biometrics.extension.fingerprint.IExSessionV2";
+static const char* kCancelDesc = "android.hardware.biometrics.common.ICancellationSignal";
 
 static void* g_seh_fp_cls = nullptr;
 static void* g_real_ext = nullptr;
@@ -58,6 +59,7 @@ static void* g_real_ext = nullptr;
 static void* (*g_real_session_on_create)(void*) = nullptr;
 static void (*g_real_session_on_destroy)(void*) = nullptr;
 static int32_t (*g_real_session_on_transact)(void*, uint32_t, const void*, void*) = nullptr;
+static int32_t (*g_real_cancel_on_transact)(void*, uint32_t, const void*, void*) = nullptr;
 static int32_t (*g_real_ex_on_transact)(void*, uint32_t, const void*, void*) = nullptr;
 
 static void* g_active_session = nullptr;
@@ -183,7 +185,6 @@ static void* fod_touch_thread(void* arg) {
             if (!g_fod_active || !g_active_session) {
                 if (fod_sent_down && g_active_session) {
                     set_hbm_overlay(0);
-                    write_proc_str("/sys/kernel/tran_display/lcm_hbm_state", "0");
                     send_session_pointer_up(g_active_session);
                 }
                 fod_sent_down = 0;
@@ -197,11 +198,9 @@ static void* fod_touch_thread(void* arg) {
                 send_session_pointer_down(g_active_session, x_px, y_px);
                 usleep(15000);
                 set_hbm_overlay(1);
-                write_proc_str("/sys/kernel/tran_display/lcm_hbm_state", "1");
             } else if ((!finger_down || !in_fod) && fod_sent_down) {
                 fod_sent_down = 0;
                 send_session_pointer_up(g_active_session);
-                write_proc_str("/sys/kernel/tran_display/lcm_hbm_state", "0");
                 set_hbm_overlay(0);
             }
         }
@@ -233,29 +232,38 @@ static void send_tran_ext_cmd(int32_t cmd, int32_t param) {
     if (out) AParcel_delete(out);
 }
 
-static void hook_session_on_destroy(void* userData) {
+static void deactivate_fod() {
     g_fod_active = 0;
-    write_proc_str("/sys/kernel/tran_display/lcm_hbm_state", "0");
     set_hbm_overlay(0);
-    g_active_session = nullptr;
     send_tran_ext_cmd(10, 0);
     write_proc_str("/proc/fingerprint_status", "0");
+}
+
+static void hook_session_on_destroy(void* userData) {
+    deactivate_fod();
+    g_active_session = nullptr;
     if (g_real_session_on_destroy) g_real_session_on_destroy(userData);
+}
+
+static int32_t hook_cancel_on_transact(void* binder, uint32_t code, const void* in, void* out) {
+    if (code == 1u /* cancel */) {
+        deactivate_fod();
+        __android_log_print(ANDROID_LOG_INFO, kTag, "ICancellationSignal::cancel -> FOD inactive");
+    }
+    return g_real_cancel_on_transact ? g_real_cancel_on_transact(binder, code, in, out) : -1;
 }
 
 static int32_t hook_session_on_transact(void* binder, uint32_t code, const void* in, void* out) {
     g_active_session = binder;
-    if (code == 3u || code == 4u || code == 5u || code == 15u || code == 16u || code == 17u) {
+    if (code == 3u || code == 4u || code == 5u || code == 15u || code == 16u) {
         g_fod_active = 1;
         write_proc_str("/proc/gesture_function", "fp1");
         write_proc_str("/proc/fingerprint_status", "1");
         send_tran_ext_cmd(10, 1);
         __android_log_print(ANDROID_LOG_INFO, kTag, "ISession FOD active (tx=%u, binder=%p)", code, binder);
     } else if (code == 11u) {
-        g_fod_active = 0;
+        deactivate_fod();
         g_active_session = nullptr;
-        send_tran_ext_cmd(10, 0);
-        write_proc_str("/proc/fingerprint_status", "0");
     }
     return g_real_session_on_transact ? g_real_session_on_transact(binder, code, in, out) : -1;
 }
@@ -272,6 +280,11 @@ void* AIBinder_Class_define(const char* interfaceDescriptor,
     if (interfaceDescriptor && strcmp(interfaceDescriptor, kExSessionDesc) == 0) {
         g_real_ex_on_transact = onTransact;
         __android_log_print(ANDROID_LOG_INFO, kTag, "captured IExSessionV2 onTransact=%p", (void*)onTransact);
+    }
+    if (interfaceDescriptor && strcmp(interfaceDescriptor, kCancelDesc) == 0) {
+        g_real_cancel_on_transact = onTransact;
+        __android_log_print(ANDROID_LOG_INFO, kTag, "hooked ICancellationSignal AIBinder_Class");
+        return real_fn ? real_fn(interfaceDescriptor, onCreate, onDestroy, hook_cancel_on_transact) : nullptr;
     }
     if (interfaceDescriptor && strcmp(interfaceDescriptor, kSessionDesc) == 0) {
         g_real_session_on_create = onCreate;
