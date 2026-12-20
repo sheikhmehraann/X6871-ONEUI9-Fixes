@@ -16,6 +16,7 @@ int pthread_create(void* thread, const void* attr, void* (*start_routine)(void*)
 int pthread_detach(unsigned long thread);
 int socket(int domain, int type, int protocol);
 int connect(int sockfd, const void* addr, uint32_t addrlen);
+int ioctl(int fd, unsigned long request, ...);
 
 void* AIBinder_Class_define(const char* interfaceDescriptor,
                             void* (*onCreate)(void* args),
@@ -150,16 +151,54 @@ static void set_hbm_overlay(int on) {
     close(s);
 }
 
+static int open_touch_device(int32_t* out_max_x, int32_t* out_max_y) {
+    char path[32] = "/dev/input/event0";
+    char name[64];
+    struct {
+        int32_t value, minimum, maximum, fuzz, flat, resolution;
+    } ax{}, ay{};
+    for (int i = 0; i < 16; ++i) {
+        if (i < 10) {
+            path[16] = (char)('0' + i);
+            path[17] = '\0';
+        } else {
+            path[16] = '1';
+            path[17] = (char)('0' + (i - 10));
+            path[18] = '\0';
+        }
+        int fd = open(path, O_RDONLY);
+        if (fd < 0) continue;
+        for (int k = 0; k < 64; ++k) name[k] = 0;
+        if (ioctl(fd, 0x80404506u /* EVIOCGNAME(64) */, name) >= 0) {
+            if ((strstr(name, "mtk-tpd") || strstr(name, "goodix_ts")) && !strstr(name, "pen")) {
+                *out_max_x = 1080 * 16;
+                *out_max_y = 2436 * 16;
+                if (ioctl(fd, 0x80184575u /* EVIOCGABS(0x35) */, &ax) == 0 && ax.maximum > 0) {
+                    *out_max_x = ax.maximum + 1;
+                }
+                if (ioctl(fd, 0x80184576u /* EVIOCGABS(0x36) */, &ay) == 0 && ay.maximum > 0) {
+                    *out_max_y = ay.maximum + 1;
+                }
+                __android_log_print(ANDROID_LOG_INFO, kTag, "opened touch %s (%s) max=%dx%d",
+                                    path, name, *out_max_x, *out_max_y);
+                return fd;
+            }
+        }
+        close(fd);
+    }
+    return -1;
+}
+
 static void* fod_touch_thread(void* arg) {
     (void)arg;
+    int32_t max_x = 1080 * 16, max_y = 2436 * 16;
     int fd = -1;
     while (fd < 0) {
-        fd = open("/dev/input/event5", O_RDONLY);
+        fd = open_touch_device(&max_x, &max_y);
         if (fd < 0) {
             usleep(500000);
         }
     }
-    __android_log_print(ANDROID_LOG_INFO, kTag, "opened /dev/input/event5 fd=%d", fd);
 
     int32_t raw_x = 0, raw_y = 0;
     int finger_down = 0;
@@ -190,8 +229,8 @@ static void* fod_touch_thread(void* arg) {
                 fod_sent_down = 0;
                 continue;
             }
-            int32_t x_px = raw_x / 16;
-            int32_t y_px = raw_y / 16;
+            int32_t x_px = (int32_t)(((int64_t)raw_x * 1080) / (max_x > 0 ? max_x : 1080));
+            int32_t y_px = (int32_t)(((int64_t)raw_y * 2436) / (max_y > 0 ? max_y : 2436));
             int in_fod = (x_px >= 380 && x_px <= 700 && y_px >= 2030 && y_px <= 2360);
             if (finger_down && in_fod && !fod_sent_down) {
                 fod_sent_down = 1;
@@ -323,8 +362,15 @@ static int32_t on_seh_fp_transact(void* binder, uint32_t code, const void* in, v
         AParcel_readInt32(in, &cmd);
         AParcel_readInt32(in, &param);
         int32_t ret_val = 0;
+        const int8_t* out_data = nullptr;
+        int32_t out_len = -1;
         if (cmd == 6) {
             ret_val = 100040; // STATUS_OK for semGetSensorStatus
+        } else if (cmd == 30 || cmd == 32) {
+            static const char kOptCfg[] = "313,0,525,00ff00,00ff00";
+            ret_val = (int32_t)(sizeof(kOptCfg) - 1);
+            out_data = (const int8_t*)kOptCfg;
+            out_len = ret_val;
         }
         __android_log_print(ANDROID_LOG_INFO, kTag,
                             "sehRequest(sensor=%d, cmd=%d, param=%d) -> ret=%d",
@@ -333,7 +379,7 @@ static int32_t on_seh_fp_transact(void* binder, uint32_t code, const void* in, v
         AParcel_writeInt32(out, 1);
         AParcel_writeInt32(out, 12);
         AParcel_writeInt32(out, ret_val);
-        AParcel_writeByteArray(out, nullptr, -1);
+        AParcel_writeByteArray(out, out_data, out_len);
         return 0;
     }
     __android_log_print(ANDROID_LOG_INFO, kTag, "ISehFingerprint unhandled tx=%u", code);

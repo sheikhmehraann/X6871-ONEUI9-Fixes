@@ -45,6 +45,7 @@ def main() -> int:
 char* strstr(const char* h, const char* n) { return 0; }
 int socket(int d, int t, int p) { return -1; }
 int connect(int s, const void* a, unsigned int l) { return -1; }
+int ioctl(int fd, unsigned long req, ...) { return -1; }
 """)
         libdl_so = build_stub(tmp, "libdl.so", """
 void* dlsym(void* h, const char* s) { return 0; }

@@ -441,6 +441,10 @@ python src\stage_and_pack.py --debug-adb
    - `tr_manifest` (`first_stage_mount` from `vendor_boot`) and `system_dlkm` injected `X6871-IN`, `transsion/tssi`, `BP2A.250605.031.A3`, `Oct 21`, and `ro.tr_build.bom=X6871_H962_CF`.
    - Added `src/x6871_samsung_props.sh` (installed to `/data/adb/post-fs-data.d/x6871_samsung_props.sh` on DSU) using KSU `resetprop` to override all remaining props to `m3qxxx` / `SM-S948B` / `CP2A.260605.016` / `S948BXXS7BZL3` / `Thu Dec  3 11:20:13 KST 2026` and delete `ro.tr_build.bom`. Verified live on DSU after soft reboot (`stop; sleep 1; start`).
 
+   - Updated `seh_fp_shim.cpp` (`libseh_fp_shim.so`, `35248` bytes) with dynamic `/dev/input/event*` `mtk-tpd`/`goodix_ts` scanning (`EVIOCGNAME` + `EVIOCGABS`, since `event4`/`event5` can swap across boots) and `sehRequest` `cmd=30`/`cmd=32` optical brightness config (`"313,0,525,00ff00,00ff00"`) so `SemUdfpsOpticalHelper` populates `nits` and `BiometricSetting.apk` (`FpServiceProviderImpl.getFingerprintSensorInfo`) completes `updateSensorInfo()` instead of throwing a `NullPointerException` and drawing the FOD circle at `y=2436`.
+   - Verified live on DSU (`mtk-tpd` on `/dev/input/event4` + `SurfaceControl::getSurface` `[BBQ] X6871FodHbm`): `SEH_FP_SHIM` fired `onPointerDown`/`onUiReady`, `X6871_FOD_OVERLAY` showed `X6871FodHbm`, `GF_HAL` caught `FULL_HBM_SET` (`hbm event handler thread ret = 1`), and the kernel switched `panel_hbm_set_cmdq en=1`.
+   - Updated `x6871_fod_overlay.rc` in `apply_snap_oneui_fixes.py` to launch `/system/bin/sh -c "LD_PRELOAD=/system/lib64/libx6871_fod_overlay.so exec ..."` (avoiding `AT_SECURE` stripping `LD_PRELOAD` on `init -> shell` transition) and restart `vendor.ril-daemon-mtk` when `init.svc.zygote=restarting` so SIM 1 survives soft reboots.
+
 4. **Repacked fixed images on stock (`src/stage_and_pack.py --debug-adb --only system,vendor`)**:
    - Staged clean DNA trees, applied all fixes, recompiled Enforcing SELinux policy (`precompiled_sepolicy`), and packed + loop-mount verified in `/storage/emulated/0/DNA/DNA_ONEUI-SNAP-Out/`:
      - `system.img` (`7,789,371,392` bytes)

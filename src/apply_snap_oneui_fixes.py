@@ -562,12 +562,13 @@ def main() -> int:
         fod_rc = pr / "system/system/etc/init/x6871_fod_overlay.rc"
         write_text_atomic(
             fod_rc,
-            "service x6871_fod_overlay /system/bin/sh -c \"while true; do sleep 3600; done\"\n"
+            "service x6871_fod_overlay /system/bin/sh -c \"LD_PRELOAD=/system/lib64/libx6871_fod_overlay.so exec /system/bin/sh -c 'while true; do sleep 3600; done'\"\n"
             "    class main\n"
             "    user system\n"
             "    group graphics system\n"
-            "    seclabel u:r:shell:s0\n"
-            "    setenv LD_PRELOAD /system/lib64/libx6871_fod_overlay.so\n",
+            "    seclabel u:r:shell:s0\n\n"
+            "on property:init.svc.zygote=restarting\n"
+            "    restart vendor.ril-daemon-mtk\n",
         )
         os.chmod(fod_rc, 0o644)
         pfc = pr / "system/system/etc/selinux/plat_file_contexts"
