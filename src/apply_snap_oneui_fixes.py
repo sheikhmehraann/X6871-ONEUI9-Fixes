@@ -1050,13 +1050,17 @@ def main() -> int:
         "nfc.product.support.esim=": "nfc.product.support.esim=0",
         "ro.telephony.sim_slots.count=": "ro.telephony.sim_slots.count=2",
     }
-    drop_prefixes = ("ro.tr_build.bom=", "ro.tran.odm.version=")
+    drop_prefixes = (
+        "ro.tr_build.bom=",
+        "ro.tran.odm.version=",
+        "import /mnt/vendor/tr_manifest/build.prop",
+    )
     for prop_path in (sr / "vendor/build.prop", sr / "odm/etc/build.prop"):
         if not prop_path.is_file():
             continue
         new_lines = []
         for line in read_text(prop_path).splitlines():
-            if line.startswith(drop_prefixes):
+            if line.strip().startswith(drop_prefixes):
                 continue
             replaced = False
             for k, v in id_map.items():
@@ -1067,7 +1071,38 @@ def main() -> int:
             if not replaced:
                 new_lines.append(line)
         write_text_atomic(prop_path, "\n".join(new_lines) + "\n")
-    print("[identity] updated vendor/odm build.prop to SM-S948B / samsung / m3q")
+
+    odm_bp = sr / "odm/etc/build.prop"
+    if odm_bp.is_file():
+        for line, prefix in (
+            ("ro.product.brand=samsung", "ro.product.brand="),
+            ("ro.product.manufacturer=samsung", "ro.product.manufacturer="),
+            ("ro.product.device=m3q", "ro.product.device="),
+            ("ro.product.name=m3qxxx", "ro.product.name="),
+            ("ro.product.model=SM-S948B", "ro.product.model="),
+            ("ro.build.product=m3q", "ro.build.product="),
+            (f"ro.build.fingerprint={sam_fp}", "ro.build.fingerprint="),
+            ("ro.product.bootimage.brand=samsung", "ro.product.bootimage.brand="),
+            ("ro.product.bootimage.manufacturer=samsung", "ro.product.bootimage.manufacturer="),
+            ("ro.product.bootimage.device=m3q", "ro.product.bootimage.device="),
+            ("ro.product.bootimage.name=m3qxxx", "ro.product.bootimage.name="),
+            ("ro.product.bootimage.model=SM-S948B", "ro.product.bootimage.model="),
+            (f"ro.bootimage.build.fingerprint={sam_fp}", "ro.bootimage.build.fingerprint="),
+            ("ro.product.vendor_dlkm.brand=samsung", "ro.product.vendor_dlkm.brand="),
+            ("ro.product.vendor_dlkm.manufacturer=samsung", "ro.product.vendor_dlkm.manufacturer="),
+            ("ro.product.vendor_dlkm.device=m3q", "ro.product.vendor_dlkm.device="),
+            ("ro.product.vendor_dlkm.name=m3qxxx", "ro.product.vendor_dlkm.name="),
+            ("ro.product.vendor_dlkm.model=SM-S948B", "ro.product.vendor_dlkm.model="),
+            (f"ro.vendor_dlkm.build.fingerprint={sam_fp}", "ro.vendor_dlkm.build.fingerprint="),
+            ("ro.product.odm_dlkm.brand=samsung", "ro.product.odm_dlkm.brand="),
+            ("ro.product.odm_dlkm.manufacturer=samsung", "ro.product.odm_dlkm.manufacturer="),
+            ("ro.product.odm_dlkm.device=m3q", "ro.product.odm_dlkm.device="),
+            ("ro.product.odm_dlkm.name=m3qxxx", "ro.product.odm_dlkm.name="),
+            ("ro.product.odm_dlkm.model=SM-S948B", "ro.product.odm_dlkm.model="),
+            (f"ro.odm_dlkm.build.fingerprint={sam_fp}", "ro.odm_dlkm.build.fingerprint="),
+        ):
+            ensure_config_line(odm_bp, line, prefix)
+    print("[identity] removed tr_manifest import and enforced full SM-S948B / samsung / m3q identity")
 
     print("APPLY_SNAP_DONE")
     return 0

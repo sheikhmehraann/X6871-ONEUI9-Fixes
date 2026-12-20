@@ -327,6 +327,14 @@ python src\stage_and_pack.py --debug-adb
    - `NetworkModeData` (`La4/c;->a` in `TelephonyUI.apk`) logged `defNetwork(0)` because `/system/etc/init/init.rilcommon.rc` copied `ro.telephony.default_network` (`32,32,32,32`) into `ro.ril.def_network_after_check_tdscdma`, breaking `SemSystemProperties.getInt`.
    - Commented out the `init.rilcommon.rc` overwrite in `apply_snap_oneui_fixes.py`, set `ro.ril.def_network_after_check_tdscdma=26`, `mdc.matched_code=UKN`, and `mdc.matched_code2=UKN` in `system/system/build.prop`, and added a `"default"` block to `customer_carrier_feature.json`.
 
+## Round 27 (Full Samsung identity without `tr_manifest` override)
+
+1. **Identity override root cause (`/odm/etc/build.prop` + `/mnt/vendor/tr_manifest/build.prop`)**:
+   - Even with `vendor/build.prop` and `odm/etc/build.prop` set to `SM-S948B / samsung / m3q`, `getprop` on DSU still reported `ro.product.brand=Infinix`, `ro.product.vendor.brand=Infinix`, `ro.build.product=Infinix-X6871`, and `ro.build.fingerprint=Infinix/...`.
+   - Live inspection showed `/odm/etc/build.prop` line 232 ended with `import /mnt/vendor/tr_manifest/build.prop` (mounted from the stock `tr_manifest` logical partition), which set `Infinix` / `X6871` across `ro.product.*`, `ro.product.vendor.*`, `ro.product.odm.*`, `ro.product.bootimage.*`, and `ro.product.vendor_dlkm.*` before `vendor/build.prop` could take effect.
+   - Updated `apply_snap_oneui_fixes.py` to strip `import /mnt/vendor/tr_manifest/build.prop` from `odm/etc/build.prop` and explicitly write `samsung / m3q / m3qxxx / SM-S948B` for `ro.product.*`, `ro.build.product`, `ro.build.fingerprint`, `ro.product.bootimage.*`, `ro.product.vendor_dlkm.*`, and `ro.product.odm_dlkm.*` in `odm/etc/build.prop` (requires repacking `odm.img` to take effect at early boot).
+
+
 
 
 
