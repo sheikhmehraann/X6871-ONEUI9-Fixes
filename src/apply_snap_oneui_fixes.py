@@ -656,6 +656,48 @@ def main() -> int:
         write_text_atomic(bc_rc, "\n".join(bc_lines) + "\n")
         print("[bootchecker.rc] disabled bootchecker and bootchecker-bootc")
 
+    # 10d. Patch SecSettings.apk classes2.dex in-place: NOP out writeLogpersistOption(null, true)
+    # in AbstractLogpersistPreferenceController.-$$Nest$monLogdSizeSettingUpdate (0x3b0a12)
+    # so SystemPropPoker.poke() does not trigger an infinite DevelopmentSettings update loop.
+    sec_apk = pr / "system/system/priv-app/SecSettings/SecSettings.apk"
+    if sec_apk.is_file():
+        import hashlib as _hl, struct as _st, zlib as _zl
+        sbuf = bytearray(sec_apk.read_bytes())
+        sidx = sbuf.find(b"PK\x03\x04")
+        while sidx != -1:
+            comp, = _st.unpack_from("<H", sbuf, sidx + 8)
+            crc_old, csz, usz, nlen, elen = _st.unpack_from("<IIIHH", sbuf, sidx + 14)
+            if sbuf[sidx + 30 : sidx + 30 + nlen] == b"classes2.dex" and comp == 0 and csz == usz:
+                dex_off = sidx + 30 + nlen + elen
+                fsz, = _st.unpack_from("<I", sbuf, dex_off + 32)
+                off = dex_off + 0x3B0A12
+                if sbuf[off : off + 6] == b"\x6e\x30\xaf\xa8\x43\x01":
+                    sbuf[off : off + 6] = b"\x00" * 6
+                    sbuf[dex_off + 12 : dex_off + 32] = _hl.sha1(sbuf[dex_off + 32 : dex_off + fsz]).digest()
+                    _st.pack_into("<I", sbuf, dex_off + 8, _zl.adler32(sbuf[dex_off + 12 : dex_off + fsz]) & 0xFFFFFFFF)
+                    crc_new = _zl.crc32(sbuf[dex_off : dex_off + usz]) & 0xFFFFFFFF
+                    _st.pack_into("<I", sbuf, sidx + 14, crc_new)
+                    eocd = sbuf.rfind(b"PK\x05\x06")
+                    cd_off, = _st.unpack_from("<I", sbuf, eocd + 16)
+                    pos = cd_off
+                    while pos < eocd and sbuf[pos : pos + 4] == b"PK\x01\x02":
+                        cnlen, celen, cclen = _st.unpack_from("<HHH", sbuf, pos + 28)
+                        if sbuf[pos + 46 : pos + 46 + cnlen] == b"classes2.dex":
+                            _st.pack_into("<I", sbuf, pos + 16, crc_new)
+                            break
+                        pos += 46 + cnlen + celen + cclen
+                    sec_apk.unlink()
+                    sec_apk.write_bytes(sbuf)
+                    os.chmod(sec_apk, 0o644)
+                    sec_oat_dir = pr / "system/system/priv-app/SecSettings/oat/arm64"
+                    if sec_oat_dir.is_dir():
+                        for oat_p in sec_oat_dir.iterdir():
+                            if oat_p.is_file():
+                                oat_p.unlink()
+                    print("[SecSettings.apk] patched AbstractLogpersistPreferenceController in-place + cleared stale oat")
+                break
+            sidx = sbuf.find(b"PK\x03\x04", sidx + 30 + nlen + elen + csz)
+
     # 11. Disable fabric_crypto (SIGABRT: Not found Fkeymaster service).
     fab_rc = pr / "system/system/etc/init/fabric_crypto.rc"
     if fab_rc.is_file():
