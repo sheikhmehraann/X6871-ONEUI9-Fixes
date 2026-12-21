@@ -57,6 +57,183 @@ def patch_libcpx_needed(elf_path: Path) -> int:
     return cnt
 
 
+def _sign_apk_v2(apk_bytes: bytes) -> bytes:
+    """Re-pack APK with 4-byte aligned ZIP_STORED resources.arsc and APK Signature Scheme v2."""
+    import datetime, hashlib, io, zipfile
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+    from cryptography.x509.oid import NameOID
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subj = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "EPHS TestKey")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert_der = (
+        x509.CertificateBuilder()
+        .subject_name(subj)
+        .issuer_name(issuer)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=3650))
+        .sign(key, hashes.SHA256())
+        .public_bytes(serialization.Encoding.DER)
+    )
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(apk_bytes), "r") as zin, zipfile.ZipFile(buf, "w") as zout:
+        for info in zin.infolist():
+            if info.filename.startswith("META-INF/") and info.filename.endswith((".SF", ".RSA", ".DSA", ".EC", "MANIFEST.MF")):
+                continue
+            ni = zipfile.ZipInfo(info.filename, info.date_time)
+            ni.compress_type = zipfile.ZIP_STORED if info.filename == "resources.arsc" else info.compress_type
+            ni.external_attr = info.external_attr
+            if ni.compress_type == zipfile.ZIP_STORED:
+                rem = (buf.tell() + 30 + len(ni.filename.encode("utf-8"))) % 4
+                if rem:
+                    ni.extra = b"\x00" * (4 - rem)
+            zout.writestr(ni, zin.read(info.filename))
+
+    raw = bytearray(buf.getvalue())
+    eocd_off = raw.rfind(b"PK\x05\x06")
+    assert eocd_off != -1, "APK EOCD not found"
+    _, cd_off = struct.unpack_from("<II", raw, eocd_off + 12)
+    sec1, sec3, sec4 = bytes(raw[:cd_off]), bytes(raw[cd_off:eocd_off]), bytearray(raw[eocd_off:])
+
+    def _chunk_digests(blob: bytes) -> list[bytes]:
+        if not blob:
+            return [hashlib.sha256(b"\xa5\x00\x00\x00\x00").digest()]
+        return [
+            hashlib.sha256(b"\xa5" + struct.pack("<I", len(blob[o : o + 1048576])) + blob[o : o + 1048576]).digest()
+            for o in range(0, len(blob), 1048576)
+        ]
+
+    def _lp(b: bytes) -> bytes:
+        return struct.pack("<I", len(b)) + b
+
+    chunks = _chunk_digests(sec1) + _chunk_digests(sec3) + _chunk_digests(bytes(sec4))
+    top_digest = hashlib.sha256(b"\x5a" + struct.pack("<I", len(chunks)) + b"".join(chunks)).digest()
+    alg_id = 0x0103
+    signed_data = _lp(_lp(struct.pack("<I", alg_id) + _lp(top_digest))) + _lp(_lp(cert_der)) + _lp(b"")
+    sig = key.sign(signed_data, padding.PKCS1v15(), hashes.SHA256())
+    pub_der = key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    signers_seq = _lp(_lp(_lp(signed_data) + _lp(_lp(struct.pack("<I", alg_id) + _lp(sig))) + _lp(pub_der)))
+    pair = struct.pack("<QI", 4 + len(signers_seq), 0x7109871A) + signers_seq
+    total_inner = len(pair) + 8 + 16
+    sig_block = struct.pack("<Q", total_inner) + pair + struct.pack("<Q", total_inner) + b"APK Sig Block 42"
+    struct.pack_into("<I", sec4, 16, cd_off + len(sig_block))
+    return sec1 + sig_block + sec3 + bytes(sec4)
+
+
+def _patch_axml_utf16_strings(m: bytes, replacements: dict[str, str]) -> bytes:
+    sp_type, sp_hdr, sp_size, sp_cnt, style_cnt, flags, str_start, style_start = struct.unpack_from("<HHIIIIII", m, 8)
+    assert flags == 0 and style_cnt == 0, f"Unexpected AXML flags={flags} style_cnt={style_cnt}"
+    offs = struct.unpack_from(f"<{sp_cnt}I", m, 36)
+    base = 8 + str_start
+    strings = []
+    for i in range(sp_cnt):
+        p = base + offs[i]
+        u16l = struct.unpack_from("<H", m, p)[0]
+        s = m[p + 2 : p + 2 + u16l * 2].decode("utf-16-le", "replace")
+        strings.append(replacements.get(s, s))
+    new_pool, new_offs = bytearray(), []
+    for s in strings:
+        new_offs.append(len(new_pool))
+        new_pool += struct.pack("<H", len(s)) + s.encode("utf-16-le") + b"\x00\x00"
+    while len(new_pool) % 4 != 0:
+        new_pool += b"\x00"
+    sp_hdr_bytes = bytearray(m[8 : 8 + str_start])
+    struct.pack_into("<I", sp_hdr_bytes, 4, str_start + len(new_pool))
+    struct.pack_into(f"<{sp_cnt}I", sp_hdr_bytes, 28, *new_offs)
+    out = bytearray(m[:8]) + sp_hdr_bytes + new_pool + m[8 + sp_size :]
+    struct.pack_into("<I", out, 4, len(out))
+    return bytes(out)
+
+
+def _strip_shared_uid_manifest(m: bytes) -> bytes:
+    _, _, sp_size, sp_cnt, _, flags, str_start, _ = struct.unpack_from("<HHIIIIII", m, 8)
+    offs = struct.unpack_from(f"<{sp_cnt}I", m, 36)
+    base = 8 + str_start
+
+    def _get_s(idx: int) -> str:
+        p = base + offs[idx]
+        if flags & 0x100:
+            p += 2 if (m[p] & 0x80) else 1
+            u8l = ((m[p] & 0x7F) << 8) | m[p + 1] if (m[p] & 0x80) else m[p]
+            p += 2 if (m[p] & 0x80) else 1
+            return m[p : p + u8l].decode("utf-8", "replace")
+        u16l = struct.unpack_from("<H", m, p)[0]
+        return m[p + 2 : p + 2 + u16l * 2].decode("utf-16-le", "replace")
+
+    pos = 8 + sp_size
+    while pos < len(m):
+        ct, _, csz = struct.unpack_from("<HHI", m, pos)
+        if ct == 0x0102:
+            _, _, _, _, acnt = struct.unpack_from("<IIHHH", m, pos + 16)
+            for i in range(acnt):
+                a_off = pos + 36 + i * 20
+                _, aname, _, _, _, _, _ = struct.unpack_from("<IIIHBBI", m, a_off)
+                if _get_s(aname) == "sharedUserId":
+                    out = bytearray(m[:a_off] + m[a_off + 20 :])
+                    struct.pack_into("<I", out, pos + 4, csz - 20)
+                    struct.pack_into("<H", out, pos + 28, acnt - 1)
+                    struct.pack_into("<I", out, 4, struct.unpack_from("<I", out, 4)[0] - 20)
+                    return bytes(out)
+            break
+        pos += csz
+    return m
+
+
+def _patch_ims_apk(ims_bytes: bytes) -> bytes:
+    """Patch Stock MTK ImsService.apk for standalone non-phone-UID execution and v2-sign it."""
+    import hashlib, io, zipfile, zlib
+    dex_patches = [
+        (0x2FBC82, "6e40c3634365", "000000000000"),
+        (0x2FEC12, "7100c16300000c00", "1200000000000000"),
+        (0x301AA8, "7406c2630100", "000000000000"),
+        (0x2FF38E, "6e30c4633204", "000000000000"),
+        (0x30342E, "7407c5630d00", "000000000000"),
+        (0x31F716, "6e40c3634165", "000000000000"),
+        (0x320646, "7100c16300000c01", "1201000000000000"),
+        (0x321156, "7406c2630100", "000000000000"),
+        (0x2CF458, "702029681000", "0e0000000000"),
+        (0x2C4EAC, "7010dc660c00", "000000000000"),
+        (0x2C4EBE, "7010dc660c00", "000000000000"),
+        (0x2AC3C6, "7130d22f2403", "000000000000"),
+        (0x31B0D4, "7130d22f0201", "000000000000"),
+        (0x2AC3A4, "6e20786b5000", "000000000000"),
+    ]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(ims_bytes), "r") as zin, zipfile.ZipFile(buf, "w") as zout:
+        for info in zin.infolist():
+            data = zin.read(info.filename)
+            if info.filename == "classes.dex":
+                d = bytearray(data)
+                for off, exp_hex, rep_hex in dex_patches:
+                    exp = bytes.fromhex(exp_hex)
+                    if bytes(d[off : off + len(exp)]) == exp:
+                        d[off : off + len(exp)] = bytes.fromhex(rep_hex)
+                d[12:32] = hashlib.sha1(d[32:]).digest()
+                struct.pack_into("<I", d, 8, zlib.adler32(d[12:]) & 0xFFFFFFFF)
+                data = bytes(d)
+            elif info.filename == "AndroidManifest.xml":
+                data = _patch_axml_utf16_strings(data, {
+                    "com.newcall.permission.BIND_ARCALL_SERVICE": "com.mtkcall.permission.BIND_ARCALL_SERVICE",
+                    "com.mediatek.presence.permission.PRESENCE": "android.permission.CONNECTIVITY_USE_RESTRICTED_NETWORKS",
+                    "com.mediatek.permission.START_WFO_SERVICE": "android.permission.WRITE_SECURE_SETTINGS",
+                })
+                b = bytearray(data)
+                idx_tsdk = b.find(b"\x24\x00\x00\x00", 0x2300)
+                if idx_tsdk != -1:
+                    struct.pack_into("<I", b, idx_tsdk, 33)
+                data = _strip_shared_uid_manifest(bytes(b))
+            ni = zipfile.ZipInfo(info.filename, info.date_time)
+            ni.compress_type = info.compress_type
+            ni.external_attr = info.external_attr
+            zout.writestr(ni, data)
+    return _sign_apk_v2(buf.getvalue())
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port-root", required=True, type=Path)
@@ -1579,9 +1756,12 @@ def main() -> int:
         else:
             print(f"[vold] warn: unexpected bytes at 0x667e4: {vdata[0x667e4:0x667e8].hex()}")
 
-    # Label /data/DownFilters as system_app_data_file so FilterProvider (uid=1000) can list/write it.
+    # Label /data/DownFilters and /data/efs in file_contexts.
     if pfc.is_file():
         ensure_config_line(pfc, r"/data/DownFilters(/.*)? u:object_r:system_app_data_file:s0", r"/data/DownFilters")
+        ensure_config_line(pfc, r"/data/efs(/.*)? u:object_r:efs_file:s0", r"/data/efs")
+    if sfc.is_file():
+        ensure_config_line(sfc, r"/data/efs(/.*)? u:object_r:efs_file:s0", r"/data/efs")
     # Label persist.sys.csc_status and persist.sys.omc.* as radio_prop so com.android.phone (radio) can set them.
     ppc = pr / "system/system/etc/selinux/plat_property_contexts"
     if ppc.is_file():
@@ -1695,9 +1875,11 @@ def main() -> int:
                 "on post-fs-data\n"
                 "    mkdir /data/efs 0775 radio system\n"
                 "    mkdir /data/efs/imei 0775 radio system\n"
-                "    mount none /data/efs /efs bind\n"
+                "    write /data/efs/imei/mps_code.dat INS\n"
+                "    chown radio system /data/efs/imei/mps_code.dat\n"
+                "    chmod 0664 /data/efs/imei/mps_code.dat\n"
                 "    restorecon_recursive /data/efs\n"
-                "    exec - root root -- /system/bin/sh -c \"[ -s /efs/imei/mps_code.dat ] || printf INS > /efs/imei/mps_code.dat; chown radio:system /efs/imei/mps_code.dat; chmod 0664 /efs/imei/mps_code.dat\"\n"
+                "    mount none /data/efs /efs bind\n"
                 "    omc_update\n"
                 "    exec_start scs\n",
             )
@@ -2000,10 +2182,27 @@ def main() -> int:
         se_fs = pr / "config/system_ext_fs_config"
         ims_app_dir = pr / "system_ext/priv-app/ImsService"
         ims_app_dir.mkdir(parents=True, exist_ok=True)
-        copy_unlink(ims_dir / "ImsService.apk", ims_app_dir / "ImsService.apk", 0o644)
+        ims_patched = _patch_ims_apk((ims_dir / "ImsService.apk").read_bytes())
+        ims_dst = ims_app_dir / "ImsService.apk"
+        if ims_dst.exists() or ims_dst.is_symlink():
+            ims_dst.unlink()
+        ims_dst.write_bytes(ims_patched)
+        os.chmod(ims_dst, 0o644)
         ensure_config_line(se_fc, r"/system_ext/priv-app/ImsService(/.*)? u:object_r:system_file:s0", r"/system_ext/priv-app/ImsService")
         ensure_config_line(se_fs, "system_ext/priv-app/ImsService 0 0 0755", "system_ext/priv-app/ImsService")
         ensure_config_line(se_fs, "system_ext/priv-app/ImsService/ImsService.apk 0 0 0644", "system_ext/priv-app/ImsService/ImsService.apk")
+
+        aspa_p = pr / "system/system/etc/sysconfig/allowed-system-preload-apps.xml"
+        if aspa_p.is_file():
+            aspa_txt = read_text(aspa_p)
+            if "com.mediatek.ims" not in aspa_txt and "</config>" in aspa_txt:
+                aspa_txt = aspa_txt.replace("</config>", '    <allowed-system-preload package="com.mediatek.ims"/>\n</config>')
+            # Keep com.sec.imsservice out of allowed-system-preload so it doesn't race IMS PDN SETUP_DATA_CALL
+            aspa_txt = aspa_txt.replace('    <allowed-system-preload package="com.sec.imsservice"/>\n', "")
+            write_text_atomic(aspa_p, aspa_txt)
+        seapp_p = pr / "system/system/etc/selinux/plat_seapp_contexts"
+        if seapp_p.is_file():
+            ensure_config_line(seapp_p, "user=_app isPrivApp=true name=com.mediatek.ims domain=radio type=radio_data_file", "user=_app isPrivApp=true name=com.mediatek.ims")
 
         sc_dir = pr / "system_ext/etc/sysconfig"
         sc_dir.mkdir(parents=True, exist_ok=True)
@@ -2140,13 +2339,16 @@ def main() -> int:
                 if ins is not None:
                     rest = vxml_orig[rstart:ins] + bytes(inj) + vxml_orig[ins:]
                     vxml_new = _st.pack("<HHI", 0x0003, 0x0008, 8 + len(sp_chunk) + len(rest)) + sp_chunk + rest
+                    import io as _io_cc
                     cc_tmp = cc_apk.with_name("CarrierConfig.apk.tmp_ephs")
-                    with _zf.ZipFile(cc_tmp, "w") as zout:
+                    cc_buf = _io_cc.BytesIO()
+                    with _zf.ZipFile(cc_buf, "w") as zout:
                         for info, content in entries:
                             ni = _zf.ZipInfo(info.filename, info.date_time)
                             ni.compress_type = info.compress_type
                             ni.external_attr = info.external_attr
                             zout.writestr(ni, vxml_new if info.filename == "res/xml/vendor.xml" else content)
+                    cc_tmp.write_bytes(_sign_apk_v2(cc_buf.getvalue()))
                     os.replace(cc_tmp, cc_apk)
                     os.chmod(cc_apk, 0o644)
                     cc_oat = pr / "system_ext/priv-app/CarrierConfig/oat/arm64"
@@ -2156,6 +2358,31 @@ def main() -> int:
                                 op.unlink()
                     print("[ims] patched CarrierConfig.apk res/xml/vendor.xml -> com.mediatek.ims + VoLTE/VoNR/VT/WFC")
         print("[ims] installed Stock MTK ImsService.apk + mediatek-*.jar + libimsma*.so")
+
+    # Patch vendor/overlay/FrameworkResOverlay/FrameworkResOverlay.apk power_profile.xml (1000 -> 5000 mAh)
+    fwo_apk = sr / "vendor/overlay/FrameworkResOverlay/FrameworkResOverlay.apk"
+    if fwo_apk.is_file():
+        import io as _io, zipfile as _zf2
+        fwo_buf = _io.BytesIO()
+        patched_fwo = False
+        with _zf2.ZipFile(fwo_apk, "r") as zin, _zf2.ZipFile(fwo_buf, "w") as zout:
+            for info in zin.infolist():
+                if info.filename.startswith("META-INF/"):
+                    continue
+                data = zin.read(info.filename)
+                if info.filename == "res/xml/power_profile.xml" and b"\x04\x041000\x00" in data:
+                    data = data.replace(b"\x04\x041000\x00", b"\x04\x045000\x00", 1)
+                    patched_fwo = True
+                ni = _zf2.ZipInfo(info.filename, info.date_time)
+                ni.compress_type = info.compress_type
+                ni.external_attr = info.external_attr
+                zout.writestr(ni, data)
+        if patched_fwo:
+            fwo_tmp = fwo_apk.with_name("FrameworkResOverlay.apk.tmp_ephs")
+            fwo_tmp.write_bytes(_sign_apk_v2(fwo_buf.getvalue()))
+            os.replace(fwo_tmp, fwo_apk)
+            os.chmod(fwo_apk, 0o644)
+            print("[vendor/overlay] patched FrameworkResOverlay.apk battery.capacity 1000 -> 5000 mAh")
 
     print("APPLY_SNAP_DONE")
     return 0

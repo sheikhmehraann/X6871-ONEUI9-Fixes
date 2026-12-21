@@ -326,6 +326,8 @@ applications that come with the platform
         <permission name="android.permission.MODIFY_PHONE_STATE"/>
         <permission name="android.permission.UPDATE_DEVICE_STATS"/>
         <permission name="android.permission.READ_PRIVILEGED_PHONE_STATE"/>
+        <permission name="android.permission.CONNECTIVITY_USE_RESTRICTED_NETWORKS"/>
+        <permission name="android.permission.WRITE_SECURE_SETTINGS"/>
         <permission name="android.permission.LOCATION_BYPASS"/>
         <!--TDD:add for dual system by pei.zhou at 20240726 start -->
         <permission name="android.permission.MANAGE_USERS"/>
