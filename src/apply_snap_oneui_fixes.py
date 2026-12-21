@@ -681,8 +681,8 @@ def main() -> int:
             "(allow hal_fingerprint_default shell_202504 (unix_stream_socket (connectto)))",
             "(allow system_server_202504 efs_file (dir (search getattr open)))",
             "(allow hal_health_default efs_file (dir (search getattr open)))",
-            "(allow radio_202504 efs_file (dir (search getattr open write add_name)))",
-            "(allow radio_202504 efs_file (file (create getattr open read write setattr)))",
+            "(allow radio_202504 efs_file (dir (search getattr open write add_name remove_name)))",
+            "(allow radio_202504 efs_file (file (create getattr open read write setattr unlink lock)))",
         ):
             if rule not in cil_text:
                 cil_text = cil_text.rstrip() + "\n" + rule + "\n"
@@ -1363,6 +1363,29 @@ def main() -> int:
         if st_new != st_txt:
             write_text_atomic(stage_cfg, st_new)
             print("[stage_policy.conf] bypassed SoundBoosterPlus/SoundBoosterEQ on media outputs")
+
+    # Disable LE Audio BAP/VCP/CSIP/MCP/CCP on MTK BT so standard A2DP SW works cleanly
+    if vendor_bp_audio.is_file():
+        for _bt_k, _bt_v in (
+            ("bluetooth.profile.bap.broadcast.assist.enabled", "false"),
+            ("bluetooth.profile.bap.broadcast.source.enabled", "false"),
+            ("bluetooth.profile.bap.unicast.client.enabled", "false"),
+            ("bluetooth.profile.vcp.controller.enabled", "false"),
+            ("bluetooth.profile.csip.set_coordinator.enabled", "false"),
+            ("bluetooth.profile.mcp.server.enabled", "false"),
+            ("bluetooth.profile.ccp.server.enabled", "false"),
+            ("persist.vendor.bluetooth.leaudio_mode", "ums"),
+        ):
+            ensure_config_line(vendor_bp_audio, f"{_bt_k}={_bt_v}", f"{_bt_k}=")
+
+    # Fix Jio IMS APN casing (apn="IMS" -> apn="ims") in apns-conf.xml
+    apns_xml = pr / "system/system/etc/apns-conf.xml"
+    if apns_xml.is_file():
+        apns_t = read_text(apns_xml)
+        apns_n = apns_t.replace('apn="IMS"\n      type="ims"', 'apn="ims"\n      type="ims"')
+        if apns_n != apns_t:
+            write_text_atomic(apns_xml, apns_n)
+            print("[apns-conf.xml] lowercased Jio IMS apn=\"IMS\" -> apn=\"ims\"")
 
     for apc in sorted((sr / "vendor/etc").glob("audio_policy_configuration*.xml")):
         apc_txt = read_text(apc)
