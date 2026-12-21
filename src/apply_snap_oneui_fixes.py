@@ -256,6 +256,7 @@ def main() -> int:
         "persist.sys.force_sw_gles=": "persist.sys.force_sw_gles=0",
         "ro.sf.lcd_density=": "ro.sf.lcd_density=480",
         "debug.stagefright.ccodec=": "debug.stagefright.ccodec=4",
+        "dalvik.vm.dexopt.thermal-cutoff=": "dalvik.vm.dexopt.thermal-cutoff=4",
     }
     adb_props = [
         ("ro.adb.secure", "0"),
@@ -798,8 +799,9 @@ def main() -> int:
             "    restart x6871_fod_overlay\n\n"
             "on property:sys.boot_completed=1\n"
             "    write /proc/sys/vm/swappiness 20\n"
+            "    write /proc/sys/vm/page-cluster 0\n"
             "    write /sys/kernel/tracing/tracing_on 0\n"
-            "    exec - root -- /system/bin/sh -c 'chcon -R u:object_r:radio_data_file:s0 /data/efs/sec_efs/sim_profile.db* 2>/dev/null || true'\n",
+            "    exec - root -- /system/bin/sh -c 'chcon -R u:object_r:radio_data_file:s0 /data/efs/sec_efs/sim_profile.db* 2>/dev/null || true; chcon -R u:object_r:system_app_data_file:s0 /data/overlays /data/DownFilters 2>/dev/null || true; r=$(settings get global ram_expand_size_list 2>/dev/null); if [ -z \"$r\" ] || [ \"$r\" = \"null\" ]; then settings put global ram_expand_size_list 2,4,6,8; settings put global ram_expand_size 4; fi'\n",
         )
         os.chmod(fod_rc, 0o644)
         pfc = pr / "system/system/etc/selinux/plat_file_contexts"
@@ -1318,33 +1320,38 @@ def main() -> int:
         sv = ap_dir / "SpeechVol_AudioParam.xml"
         if sv.is_file():
             t = read_text(sv)
-            nt = (
-                t.replace("40,37,34,31,28,25,22,19,16,14,12,10,7,4,1", "34,31,28,25,22,19,16,13,10,8,6,4,2,0,0")
-                .replace("39,36,33,30,27,24,21,18,15,13,11,9,6,3,0", "33,30,27,24,21,18,15,12,9,7,5,3,1,0,0")
-                .replace("39,36,33,30,27,24,21,18,16,14,11,9,7,4,1", "33,30,27,24,21,18,15,12,10,8,5,3,1,0,0")
+            nt = re.sub(
+                r'(<ParamUnit param_id="0">.*?<Param name="dl_gain" value=")[^"]+("/>)',
+                r'\g<1>48,45,41,37,33,29,25,22,18,15,12,9,6,3,0\g<2>',
+                t,
+                count=1,
+                flags=re.DOTALL,
             )
             if nt != t:
                 write_text_atomic(sv, nt)
         vgm = ap_dir / "VolumeGainMap_AudioParam.xml"
         if vgm.is_file():
             t = read_text(vgm)
-            def _fix_vgm_pid3(m: re.Match) -> str:
-                blk = m.group(1)
-                blk = re.sub(
-                    r'(<Param name="dl_analog_gain" value=")[^"]+("/>)',
-                    lambda x: x.group(1) + ",".join(["2"] * 41) + x.group(2),
-                    blk,
-                )
-                blk = re.sub(
-                    r'(<Param name="dl_total_gain" value=")[^"]+("/>)',
-                    lambda x: x.group(1) + ",".join(f"{2 - i}.000000" for i in range(41)) + x.group(2),
-                    blk,
-                )
-                return blk
-            nt = re.sub(r'(<ParamUnit param_id="3">.*?</ParamUnit>)', _fix_vgm_pid3, t, flags=re.DOTALL)
+            def _fix_vgm_pid(gain_db: int):
+                def _fn(m: re.Match) -> str:
+                    blk = m.group(1)
+                    blk = re.sub(
+                        r'(<Param name="dl_analog_gain" value=")[^"]+("/>)',
+                        lambda x: x.group(1) + ",".join([str(gain_db)] * 41) + x.group(2),
+                        blk,
+                    )
+                    blk = re.sub(
+                        r'(<Param name="dl_total_gain" value=")[^"]+("/>)',
+                        lambda x: x.group(1) + ",".join(f"{gain_db - i}.000000" for i in range(41)) + x.group(2),
+                        blk,
+                    )
+                    return blk
+                return _fn
+            nt = re.sub(r'(<ParamUnit param_id="3">.*?</ParamUnit>)', _fix_vgm_pid(2), t, flags=re.DOTALL)
+            nt = re.sub(r'(<ParamUnit param_id="7">.*?</ParamUnit>)', _fix_vgm_pid(8), nt, flags=re.DOTALL)
             if nt != t:
                 write_text_atomic(vgm, nt)
-    print("[audio_param] set SPK_LO analog gain (+4dB, no crackle) and reduced SpeechVol dl_gain attenuation (-6dB)")
+    print("[audio_param] set SPK_LO (+2dB) and RCV call gain (+8dB) + SpeechVol RCV dl_gain")
 
     for apc_path in (
         sr / "odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml",
@@ -2183,6 +2190,7 @@ def main() -> int:
             ("ro.product.brand=samsung", "ro.product.brand="),
             ("ro.product.manufacturer=samsung", "ro.product.manufacturer="),
             ("ro.product.device=m3q", "ro.product.device="),
+            ("ro.vendor.audio.usndantitouch=false", "ro.vendor.audio.usndantitouch="),
             ("ro.product.name=m3qxxx", "ro.product.name="),
             ("ro.product.name_for_attestation=m3qxxx", "ro.product.name_for_attestation="),
             ("ro.product.model=SM-S948B", "ro.product.model="),
