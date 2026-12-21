@@ -503,6 +503,10 @@ def main() -> int:
             "(allow hal_fingerprint_default proc_fingerprint_status (file (read write open getattr)))",
             "(allow hal_fingerprint_default proc_gesture_function (file (read write open getattr)))",
             "(allow hal_fingerprint_default shell_202504 (unix_stream_socket (connectto)))",
+            "(allow system_server_202504 efs_file (dir (search getattr open)))",
+            "(allow hal_health_default efs_file (dir (search getattr open)))",
+            "(allow radio_202504 efs_file (dir (search getattr open write add_name)))",
+            "(allow radio_202504 efs_file (file (create getattr open read write setattr)))",
         ):
             if rule not in cil_text:
                 cil_text = cil_text.rstrip() + "\n" + rule + "\n"
@@ -595,6 +599,7 @@ def main() -> int:
             "    mount none /data/efs /efs bind\n"
             "    restorecon_recursive /data/efs\n"
             "    restorecon_recursive /data/overlays\n"
+            "    restorecon_recursive /data/DownFilters\n"
             "    mount none /odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml /vendor/etc/audio_policy_configuration_a2dp_offload_disabled.xml bind\n\n"
             "service x6871_fod_overlay /system/bin/sh -c \"LD_PRELOAD=/system/lib64/libx6871_fod_overlay.so exec /system/bin/sh -c 'while true; do sleep 3600; done'\"\n"
             "    class main\n"
@@ -1577,10 +1582,11 @@ def main() -> int:
     # Label /data/DownFilters as system_app_data_file so FilterProvider (uid=1000) can list/write it.
     if pfc.is_file():
         ensure_config_line(pfc, r"/data/DownFilters(/.*)? u:object_r:system_app_data_file:s0", r"/data/DownFilters")
-    # Label persist.sys.csc_status as radio_prop so com.android.phone (radio) can set it without crashing.
+    # Label persist.sys.csc_status and persist.sys.omc.* as radio_prop so com.android.phone (radio) can set them.
     ppc = pr / "system/system/etc/selinux/plat_property_contexts"
     if ppc.is_file():
         ensure_config_line(ppc, "persist.sys.csc_status\tu:object_r:radio_prop:s0", "persist.sys.csc_status")
+        ensure_config_line(ppc, "persist.sys.omc.\tu:object_r:radio_prop:s0", "persist.sys.omc.")
 
     # Populate /optics and /prism/etc from unpacked HOME_CSC_OXM (55+ global regions) so scs/OMCAgent
     # sets ro.csc.*, countryiso, and global carrier/IMS/GamingHub/Themes/Bixby/AI configs.
@@ -1615,6 +1621,35 @@ def main() -> int:
                     else:
                         prc_lines.append(l)
                 write_text_atomic(prism_rc, "\n".join(prc_lines) + "\n")
+            omc_json_p = prism_dst / "etc/omc_data.json"
+            if omc_json_p.is_file():
+                try:
+                    _omc_d = json.loads(read_text(omc_json_p))
+                    _eux = _omc_d.get("unified_sales_code_list", {}).get("EUX", [])
+                    for _cc in ("IN", "ID", "AE", "SA", "MY", "TH", "VN", "PH", "SG", "PK", "BD", "LK", "NP", "EG", "TR", "ZA", "RU", "KZ", "BR", "MX", "US", "CA", "AU", "NZ"):
+                        if _cc not in _eux:
+                            _eux.append(_cc)
+                    write_text_atomic(omc_json_p, json.dumps(_omc_d, indent=4) + "\n")
+                    print("[csc] expanded omc_data.json EUX country list to include global regions (IN, ID, etc.)")
+                except Exception as _oj_err:
+                    print(f"[csc] warn: omc_data.json update failed: {_oj_err}")
+        scs_rc = pr / "system/system/etc/init/scs.rc"
+        if scs_rc.is_file():
+            scs_txt = read_text(scs_rc)
+            scs_new = scs_txt.replace(
+                "on post-fs\n    omc_update\n    exec_start scs\n",
+                "on post-fs-data\n"
+                "    mkdir /data/efs 0775 radio system\n"
+                "    mkdir /data/efs/imei 0775 radio system\n"
+                "    mount none /data/efs /efs bind\n"
+                "    restorecon_recursive /data/efs\n"
+                "    exec - root root -- /system/bin/sh -c \"[ -s /efs/imei/mps_code.dat ] || printf INS > /efs/imei/mps_code.dat; chown radio:system /efs/imei/mps_code.dat; chmod 0664 /efs/imei/mps_code.dat\"\n"
+                "    omc_update\n"
+                "    exec_start scs\n",
+            )
+            if scs_new != scs_txt:
+                write_text_atomic(scs_rc, scs_new)
+                print("[scs.rc] moved omc_update + scs after /data/efs bind-mount & INS seed in post-fs-data")
         if pfc.is_file():
             ensure_config_line(pfc, r"/optics(/.*)? u:object_r:system_file:s0", r"/optics(/.*)?")
             ensure_config_line(pfc, r"/prism(/.*)? u:object_r:system_file:s0", r"/prism(/.*)?")
