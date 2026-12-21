@@ -1605,6 +1605,19 @@ def main() -> int:
         elif _ac_bytes.count(_bt_new) == 1:
             print("[audio] android.hardware.audio.core-impl-mediatek.so getPreferredDataIntervalUs already patched (20000us)")
 
+    mtk_ril_so = sr / "vendor/lib64/libmtk-ril.so"
+    if mtk_ril_so.is_file():
+        _ril_b = bytearray(mtk_ril_so.read_bytes())
+        _sms_old = bytes.fromhex("610a8052e2031f2a35f0fc97a0030037")
+        _sms_new = bytes.fromhex("610a8052e2031f2a35f0fc971d000014")
+        if _ril_b.count(_sms_old) == 1:
+            _si = _ril_b.index(_sms_old)
+            _ril_b[_si : _si + len(_sms_old)] = _sms_new
+            mtk_ril_so.write_bytes(_ril_b)
+            print("[ril] patched libmtk-ril.so RtcGsmSmsController to allow incoming SMS URCs without MTK SMS_FWK_READY")
+        elif _ril_b.count(_sms_new) == 1:
+            print("[ril] libmtk-ril.so RtcGsmSmsController incoming SMS patch already applied")
+
     dax_bin_src = pvr / "firmware/dax_param.bin"
     if dax_bin_src.is_file():
         copy_unlink(dax_bin_src, sr / "vendor/firmware/dax_param.bin", 0o644)
