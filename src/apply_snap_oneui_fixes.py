@@ -1608,15 +1608,24 @@ def main() -> int:
     mtk_ril_so = sr / "vendor/lib64/libmtk-ril.so"
     if mtk_ril_so.is_file():
         _ril_b = bytearray(mtk_ril_so.read_bytes())
-        _sms_old = bytes.fromhex("610a8052e2031f2a35f0fc97a0030037")
-        _sms_new = bytes.fromhex("610a8052e2031f2a35f0fc971d000014")
-        if _ril_b.count(_sms_old) == 1:
-            _si = _ril_b.index(_sms_old)
-            _ril_b[_si : _si + len(_sms_old)] = _sms_new
+        _sms_old1 = bytes.fromhex("610a8052e2031f2a1efb fc97c0020036".replace(" ", ""))
+        _sms_new1 = bytes.fromhex("610a8052e2031f2a1efbfc971f2003d5")
+        _sms_old2 = bytes.fromhex("610a8052e2031f2a35f0fc97a0030037")
+        _sms_new2 = bytes.fromhex("610a8052e2031f2a35f0fc971d000014")
+        _ril_changed = False
+        if _ril_b.count(_sms_old1) == 1:
+            _si1 = _ril_b.index(_sms_old1)
+            _ril_b[_si1 : _si1 + len(_sms_old1)] = _sms_new1
+            _ril_changed = True
+        if _ril_b.count(_sms_old2) == 1:
+            _si2 = _ril_b.index(_sms_old2)
+            _ril_b[_si2 : _si2 + len(_sms_old2)] = _sms_new2
+            _ril_changed = True
+        if _ril_changed:
             mtk_ril_so.write_bytes(_ril_b)
-            print("[ril] patched libmtk-ril.so RtcGsmSmsController to allow incoming SMS URCs without MTK SMS_FWK_READY")
-        elif _ril_b.count(_sms_new) == 1:
-            print("[ril] libmtk-ril.so RtcGsmSmsController incoming SMS patch already applied")
+            print("[ril] patched libmtk-ril.so RtmGsmSmsCtrl/RtcGsmSmsController to allow incoming SMS URCs")
+        elif _ril_b.count(_sms_new1) == 1 and _ril_b.count(_sms_new2) == 1:
+            print("[ril] libmtk-ril.so incoming SMS patches already applied")
 
     dax_bin_src = pvr / "firmware/dax_param.bin"
     if dax_bin_src.is_file():
