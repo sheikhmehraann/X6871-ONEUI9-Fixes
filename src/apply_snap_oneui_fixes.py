@@ -58,27 +58,13 @@ def patch_libcpx_needed(elf_path: Path) -> int:
 
 
 def _sign_apk_v2(apk_bytes: bytes) -> bytes:
-    """Re-pack APK with 4-byte aligned ZIP_STORED resources.arsc and APK Signature Scheme v2."""
-    import datetime, hashlib, io, zipfile
-    from cryptography import x509
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import padding, rsa
-    from cryptography.x509.oid import NameOID
+    """Re-pack APK with 4-byte aligned ZIP_STORED resources.arsc and pure-Python APK Signature Scheme v2."""
+    import hashlib, io, zipfile
 
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    subj = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "EPHS TestKey")])
-    now = datetime.datetime.now(datetime.timezone.utc)
-    cert_der = (
-        x509.CertificateBuilder()
-        .subject_name(subj)
-        .issuer_name(issuer)
-        .public_key(key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - datetime.timedelta(days=1))
-        .not_valid_after(now + datetime.timedelta(days=3650))
-        .sign(key, hashes.SHA256())
-        .public_bytes(serialization.Encoding.DER)
-    )
+    _N = 0xc02933f78a76fcbb555cd0f11373c59c936bb1055fd66d9f72ea8c62fc9743033f66ed152e2d0fc5156e8085f1fd01df1c1c2634351f4ccb176c691e765111eb81d2b30045ac5d49f93943bfcaa693ad09228c55d616d1eb81a9573e47bc44fc60f39da7fd6d92c2dffef26e82d6eeacd25782a266b451a9498c067b0f94942b81ada46562a5067d1fd097a9e0130043869601d178da48e39015712b65100f81177941e2cf21fc9eaa25bbfa79008928e75b1a3e2dc54b556be76193f8d5842724c268eef7ad8b68370738408614e8838d2ab7444fa14f0fceec5f867c565cbb6fed2517b8fda94a2e2641e6c28c62f362192a74c5681e299cb90990bc00eb59
+    _D = 0xa4ce66d63ee4f9c4154040e0758390cc8732e8618e280efc0f6d971f4e7d8be917afb83c40327e8c257181460eb585ad323036f7c7f574324a61782a76300b606dacb80ae15f3e0d84d17f4994849a6e315affaffc450cbeef49f5ed2973acd62556e42b2fde8bb590fd0aef7e8c744cbe588df018af242ec8047bc8dda0777edbf2435c53cf3d38112d7fedd9bbf4799e51b9d607f5cbbf97198cf982afb9ded6a33aec2af222a4e5ff7f55170059f8d0c27b0f425c5a1e0d6422fe8d155a5d50d3c7d078d6355079ac636e5586b05931c4d00ab3f1fb1f2e46ee8257362125fa6a2dd141a6dc5bf336cde49b78ce5f19aaf4e4a63b5e8548feae2b604f29
+    cert_der = b'0\x82\x02\xaa0\x82\x01\x92\xa0\x03\x02\x01\x02\x02\x04\x07[\xcd\x150\r\x06\t*\x86H\x86\xf7\r\x01\x01\x0b\x05\x000\x171\x150\x13\x06\x03U\x04\x03\x0c\x0cEPHS TestKey0\x1e\x17\r260101000000Z\x17\r351230000000Z0\x171\x150\x13\x06\x03U\x04\x03\x0c\x0cEPHS TestKey0\x82\x01"0\r\x06\t*\x86H\x86\xf7\r\x01\x01\x01\x05\x00\x03\x82\x01\x0f\x000\x82\x01\n\x02\x82\x01\x01\x00\xc0)3\xf7\x8av\xfc\xbbU\\\xd0\xf1\x13s\xc5\x9c\x93k\xb1\x05_\xd6m\x9fr\xea\x8cb\xfc\x97C\x03?f\xed\x15.-\x0f\xc5\x15n\x80\x85\xf1\xfd\x01\xdf\x1c\x1c&45\x1fL\xcb\x17li\x1evQ\x11\xeb\x81\xd2\xb3\x00E\xac]I\xf99C\xbf\xca\xa6\x93\xad\t"\x8cU\xd6\x16\xd1\xeb\x81\xa9W>G\xbcD\xfc`\xf3\x9d\xa7\xfdm\x92\xc2\xdf\xfe\xf2n\x82\xd6\xee\xac\xd2W\x82\xa2f\xb4Q\xa9I\x8c\x06{\x0f\x94\x94+\x81\xad\xa4eb\xa5\x06}\x1f\xd0\x97\xa9\xe0\x13\x00C\x86\x96\x01\xd1x\xdaH\xe3\x90\x15q+e\x10\x0f\x81\x17yA\xe2\xcf!\xfc\x9e\xaa%\xbb\xfay\x00\x89(\xe7[\x1a>-\xc5KUk\xe7a\x93\xf8\xd5\x84\'$\xc2h\xee\xf7\xad\x8bh7\x078@\x86\x14\xe8\x83\x8d*\xb7DO\xa1O\x0f\xce\xec_\x86|V\\\xbbo\xed%\x17\xb8\xfd\xa9J.&A\xe6\xc2\x8cb\xf3b\x19*t\xc5h\x1e)\x9c\xb9\t\x90\xbc\x00\xebY\x02\x03\x01\x00\x010\r\x06\t*\x86H\x86\xf7\r\x01\x01\x0b\x05\x00\x03\x82\x01\x01\x00\x1a\x006\xd9\x9e\xb6\x84xu4\xed\x9c\xe9\xa7<`\xb1g\xb5\xb7\xcb\xa7\x1bXVU\r\x06\x18\xd3\xa3zR\x04\xf2\xd6\xd6Bk\xb7\xd8\xde\xef\x83\xf7\xa7\xa7;(\\\xbaIQ\x08\x0c8\xd8e\xf5V\xe1]J\xef~\xe6\xccb\x9a\x97DAB\x01v\x88\'b,\xa06\x88\x07\xdd\xc4\x1c\xd7\xe3\x8b\x1aL\x8c\x86\\\xf6\xdcD\xad7\xc3\x1b\xdb\xc1\x9bh\xb6\xfa\xe5\xbf\xee|\xec\xdc\r\x9d\xf0,\x08U\xb9%\xdd\xd2\xb8OR\x04\x1e\x87"\xc8\xfa\x87k\x8a\t\xef@\x0e\xb8\xb5\x1d\x88\'RKfy"\xd8Hu\xc9\x92\xb0\x93\xb1\xffqN\xf3\xd2g\x86X\xce\xd2U\xac\x1b\x82\xa7\xaf\x0f\x04\x18\xd2\x85z\x03\xe8\xe7\xd2\xbf\x19\xb2\xbf*.\xd4\xa5\xfbp+\x95\xac\x7f\x87\xcag\xcc~\xcfZB\xb5J\x1d\x1b\xb2\xaa\x93\x81\xcf\xdfd&\xa6\xcc\xd9:hP\xfe3 \x19lC\x19!K\xcc\xa7\x8a(d\xc9\xc5\x8aF\x15\xf0L$&0\xddt \xfd\x13\xbfk\xd6\xf5'
+    pub_der = b'0\x82\x01"0\r\x06\t*\x86H\x86\xf7\r\x01\x01\x01\x05\x00\x03\x82\x01\x0f\x000\x82\x01\n\x02\x82\x01\x01\x00\xc0)3\xf7\x8av\xfc\xbbU\\\xd0\xf1\x13s\xc5\x9c\x93k\xb1\x05_\xd6m\x9fr\xea\x8cb\xfc\x97C\x03?f\xed\x15.-\x0f\xc5\x15n\x80\x85\xf1\xfd\x01\xdf\x1c\x1c&45\x1fL\xcb\x17li\x1evQ\x11\xeb\x81\xd2\xb3\x00E\xac]I\xf99C\xbf\xca\xa6\x93\xad\t"\x8cU\xd6\x16\xd1\xeb\x81\xa9W>G\xbcD\xfc`\xf3\x9d\xa7\xfdm\x92\xc2\xdf\xfe\xf2n\x82\xd6\xee\xac\xd2W\x82\xa2f\xb4Q\xa9I\x8c\x06{\x0f\x94\x94+\x81\xad\xa4eb\xa5\x06}\x1f\xd0\x97\xa9\xe0\x13\x00C\x86\x96\x01\xd1x\xdaH\xe3\x90\x15q+e\x10\x0f\x81\x17yA\xe2\xcf!\xfc\x9e\xaa%\xbb\xfay\x00\x89(\xe7[\x1a>-\xc5KUk\xe7a\x93\xf8\xd5\x84\'$\xc2h\xee\xf7\xad\x8bh7\x078@\x86\x14\xe8\x83\x8d*\xb7DO\xa1O\x0f\xce\xec_\x86|V\\\xbbo\xed%\x17\xb8\xfd\xa9J.&A\xe6\xc2\x8cb\xf3b\x19*t\xc5h\x1e)\x9c\xb9\t\x90\xbc\x00\xebY\x02\x03\x01\x00\x01'
 
     buf = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(apk_bytes), "r") as zin, zipfile.ZipFile(buf, "w") as zout:
@@ -115,8 +101,11 @@ def _sign_apk_v2(apk_bytes: bytes) -> bytes:
     top_digest = hashlib.sha256(b"\x5a" + struct.pack("<I", len(chunks)) + b"".join(chunks)).digest()
     alg_id = 0x0103
     signed_data = _lp(_lp(struct.pack("<I", alg_id) + _lp(top_digest))) + _lp(_lp(cert_der)) + _lp(b"")
-    sig = key.sign(signed_data, padding.PKCS1v15(), hashes.SHA256())
-    pub_der = key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    # Pure-Python RSASSA-PKCS1-v1_5 with SHA-256 (DER DigestInfo prefix + 32-byte SHA-256)
+    digest_info = b"\x30\x31\x30\x0d\x06\x09\x60\x86\x48\x01\x65\x03\x04\x02\x01\x05\x00\x04\x20" + hashlib.sha256(signed_data).digest()
+    ps_len = 256 - 3 - len(digest_info)
+    em = b"\x00\x01" + (b"\xff" * ps_len) + b"\x00" + digest_info
+    sig = pow(int.from_bytes(em, "big"), _D, _N).to_bytes(256, "big")
     signers_seq = _lp(_lp(_lp(signed_data) + _lp(_lp(struct.pack("<I", alg_id) + _lp(sig))) + _lp(pub_der)))
     pair = struct.pack("<QI", 4 + len(signers_seq), 0x7109871A) + signers_seq
     total_inner = len(pair) + 8 + 16
