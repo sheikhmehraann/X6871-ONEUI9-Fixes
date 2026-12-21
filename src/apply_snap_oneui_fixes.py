@@ -690,6 +690,10 @@ def main() -> int:
             "(allow ddexe ttyGS_device (chr_file (read write open getattr)))",
             "(allow system_server_202504 dumplog_data_file (dir (search getattr open read)))",
             "(allow system_server_202504 proc_net_tcp_udp (file (read open getattr)))",
+            "(allow radio_202504 product_ship_prop (file (read getattr map open)))",
+            "(allow radio_202504 vendor_mtk_ims_prop (file (read getattr map open)))",
+            "(allow radio_202504 vendor_mtk_wfc_prop (file (read getattr map open)))",
+            "(allow radio_202504 vendor_mtk_log_tel_dbg_prop (file (read getattr map open)))",
         ):
             if rule not in cil_text:
                 cil_text = cil_text.rstrip() + "\n" + rule + "\n"
@@ -797,8 +801,16 @@ def main() -> int:
             "    restart x6871_fod_overlay\n\n"
             "on property:init.svc.surfaceflinger=restarting\n"
             "    restart x6871_fod_overlay\n\n"
+            "service x6871_postboot /system/bin/sh /system/bin/x6871_postboot.sh\n"
+            "    class late_start\n"
+            "    user root\n"
+            "    group root\n"
+            "    seclabel u:r:su:s0\n"
+            "    disabled\n"
+            "    oneshot\n\n"
             "on property:sys.boot_completed=1\n"
             "    setprop knox.kg.state Completed\n"
+            "    stop imsd\n"
             "    write /proc/sys/vm/swappiness 20\n"
             "    write /proc/sys/vm/page-cluster 0\n"
             "    write /proc/sys/vm/vfs_cache_pressure 50\n"
@@ -810,19 +822,68 @@ def main() -> int:
             "    write /sys/devices/system/cpu/cpufreq/policy4/sugov_ext/down_rate_limit_us 2000\n"
             "    write /sys/devices/system/cpu/cpufreq/policy7/sugov_ext/up_rate_limit_us 4000\n"
             "    write /sys/devices/system/cpu/cpufreq/policy7/sugov_ext/down_rate_limit_us 2000\n"
-            "    exec - root -- /system/bin/sh -c 'chcon -R u:object_r:radio_data_file:s0 /data/efs/sec_efs/sim_profile.db* 2>/dev/null || true; chcon -R u:object_r:system_app_data_file:s0 /data/overlays /data/DownFilters 2>/dev/null || true; ab=$(settings get global adaptive_battery_management_enabled 2>/dev/null); if [ -z \"$ab\" ] || [ \"$ab\" = \"null\" ]; then settings put global adaptive_battery_management_enabled 1; fi; r=$(settings get global ram_expand_size_list 2>/dev/null); if [ -z \"$r\" ] || [ \"$r\" = \"null\" ]; then settings put global ram_expand_size_list 2,4,6,8; settings put global ram_expand_size 8; fi; sz=$(settings get global ram_expand_size 2>/dev/null); case \"$sz\" in 2|4|6|8) ;; *) sz=8; settings put global ram_expand_size 8 ;; esac; tgt=$((sz * 1073741824)); cur=$(cat /sys/block/zram0/disksize 2>/dev/null); if [ -n \"$cur\" ] && [ \"$cur\" != \"$tgt\" ]; then swapoff /dev/block/zram0 2>/dev/null && echo 1 > /sys/block/zram0/reset && echo lz4 > /sys/block/zram0/comp_algorithm && echo \"$tgt\" > /sys/block/zram0/disksize && mkswap /dev/block/zram0 >/dev/null 2>&1 && swapon /dev/block/zram0 >/dev/null 2>&1 || true; fi'\n",
+            "    start x6871_postboot\n",
         )
         os.chmod(fod_rc, 0o644)
+        postboot_sh = pr / "system/system/bin/x6871_postboot.sh"
+        write_text_atomic(
+            postboot_sh,
+            "#!/system/bin/sh\n"
+            "chcon -R u:object_r:radio_data_file:s0 /data/efs/sec_efs/sim_profile.db* 2>/dev/null || true\n"
+            "chcon -R u:object_r:system_app_data_file:s0 /data/overlays /data/DownFilters 2>/dev/null || true\n"
+            "pm enable com.sec.imsservice >/dev/null 2>&1 || true\n"
+            "pm disable com.sec.imsservice/com.sec.internal.imsphone.SecImsService >/dev/null 2>&1 || true\n"
+            "pm disable com.sec.imsservice/com.sec.internal.ims.imsservice.ImsService >/dev/null 2>&1 || true\n"
+            "R=/data/adb/ksu/bin/resetprop\n"
+            "if [ -x \"$R\" ]; then\n"
+            "  \"$R\" ro.product.system_dlkm.brand samsung\n"
+            "  \"$R\" ro.product.system_dlkm.device m3q\n"
+            "  \"$R\" ro.product.system_dlkm.manufacturer samsung\n"
+            "  \"$R\" ro.product.system_dlkm.model SM-S948B\n"
+            "  \"$R\" ro.product.system_dlkm.name m3qxxx\n"
+            "  \"$R\" ro.system_dlkm.build.date \"Thu Dec  3 11:20:13 KST 2026\"\n"
+            "  \"$R\" ro.system_dlkm.build.date.utc 1796264413\n"
+            "  \"$R\" ro.system_dlkm.build.fingerprint samsung/m3qxxx/m3q:17/CP2A.260605.016/S948BXXS7BZL3:user/release-keys\n"
+            "  \"$R\" ro.system_dlkm.build.id CP2A.260605.016\n"
+            "  \"$R\" ro.system_dlkm.build.version.incremental S948BXXS7BZL3\n"
+            "  \"$R\" ro.system_dlkm.build.version.release 17\n"
+            "  \"$R\" ro.system_dlkm.build.version.release_or_codename 17\n"
+            "  \"$R\" ro.system_dlkm.build.version.sdk 37\n"
+            "  \"$R\" ro.system_dlkm.build.version.sdk_full 37.0\n"
+            "fi\n"
+            "i=0\n"
+            "while [ $i -lt 15 ]; do\n"
+            "  dp=$(settings get global device_provisioned 2>/dev/null)\n"
+            "  [ -n \"$dp\" ] && [ \"$dp\" != \"null\" ] && break\n"
+            "  sleep 1\n"
+            "  i=$((i + 1))\n"
+            "done\n"
+            "ab=$(settings get global adaptive_battery_management_enabled 2>/dev/null)\n"
+            "if [ -z \"$ab\" ] || [ \"$ab\" = \"null\" ]; then settings put global adaptive_battery_management_enabled 1; fi\n"
+            "r=$(settings get global ram_expand_size_list 2>/dev/null)\n"
+            "if [ -z \"$r\" ] || [ \"$r\" = \"null\" ]; then settings put global ram_expand_size_list 2,4,6,8; settings put global ram_expand_size 8; fi\n"
+            "sz=$(settings get global ram_expand_size 2>/dev/null)\n"
+            "case \"$sz\" in 2|4|6|8) ;; *) sz=8; settings put global ram_expand_size 8 ;; esac\n"
+            "tgt=$((sz * 1073741824))\n"
+            "cur=$(cat /sys/block/zram0/disksize 2>/dev/null)\n"
+            "if [ -n \"$cur\" ] && [ \"$cur\" != \"$tgt\" ]; then\n"
+            "  swapoff /dev/block/zram0 2>/dev/null && echo 1 > /sys/block/zram0/reset && echo lz4 > /sys/block/zram0/comp_algorithm && echo \"$tgt\" > /sys/block/zram0/disksize && mkswap /dev/block/zram0 >/dev/null 2>&1 && swapon /dev/block/zram0 >/dev/null 2>&1 || true\n"
+            "fi\n",
+        )
+        os.chmod(postboot_sh, 0o755)
         pfc = pr / "system/system/etc/selinux/plat_file_contexts"
         sfc = pr / "config/system_file_contexts"
         sfs = pr / "config/system_fs_config"
         ensure_config_line(pfc, r"/system/lib64/libx6871_fod_overlay\.so u:object_r:system_lib_file:s0", r"/system/lib64/libx6871_fod_overlay\.so")
         ensure_config_line(pfc, r"/system/etc/init/x6871_fod_overlay\.rc u:object_r:system_file:s0", r"/system/etc/init/x6871_fod_overlay\.rc")
+        ensure_config_line(pfc, r"/system/bin/x6871_postboot\.sh u:object_r:system_file:s0", r"/system/bin/x6871_postboot\.sh")
         ensure_config_line(pfc, r"/data/overlays(/.*)? u:object_r:system_app_data_file:s0", r"/data/overlays(/.*)?")
         ensure_config_line(sfc, r"/system/system/lib64/libx6871_fod_overlay\.so u:object_r:system_lib_file:s0", r"/system/system/lib64/libx6871_fod_overlay\.so")
         ensure_config_line(sfc, r"/system/system/etc/init/x6871_fod_overlay\.rc u:object_r:system_file:s0", r"/system/system/etc/init/x6871_fod_overlay\.rc")
+        ensure_config_line(sfc, r"/system/system/bin/x6871_postboot\.sh u:object_r:system_file:s0", r"/system/system/bin/x6871_postboot\.sh")
         ensure_config_line(sfs, "system/system/lib64/libx6871_fod_overlay.so 0 0 0644", "system/system/lib64/libx6871_fod_overlay.so")
         ensure_config_line(sfs, "system/system/etc/init/x6871_fod_overlay.rc 0 0 0644", "system/system/etc/init/x6871_fod_overlay.rc")
+        ensure_config_line(sfs, "system/system/bin/x6871_postboot.sh 0 0 0755", "system/system/bin/x6871_postboot.sh")
         print("[fingerprint] installed libx6871_fod_overlay.so + init RC")
 
     # 10b. Patch services.jar SemUdfpsHelper.getInDisplaySensorArea in-place so "nits" is
@@ -1579,7 +1640,8 @@ def main() -> int:
     vpc = sr / "vendor/etc/selinux/vendor_property_contexts"
     if vpc.is_file():
         ensure_config_line(vpc, "vendor.dolby.    u:object_r:vendor_mtk_audiohal_prop:s0", "vendor.dolby.")
-        print("[vendor_property_contexts] labeled vendor.dolby.* as vendor_mtk_audiohal_prop")
+        ensure_config_line(vpc, "ro.vendor.vodata_support u:object_r:vendor_mtk_wfc_prop:s0", "ro.vendor.vodata_support")
+        print("[vendor_property_contexts] labeled vendor.dolby.* and ro.vendor.vodata_support")
 
     # Install libmtkrillog.so hook + ISehRadioSim HAL + init RC + VINTF + SELinux context
     ril_kick_src = work_dir / "libmtkrillog.so"
@@ -1976,6 +2038,7 @@ def main() -> int:
     if ppc.is_file():
         ensure_config_line(ppc, "persist.sys.csc_status\tu:object_r:radio_prop:s0", "persist.sys.csc_status")
         ensure_config_line(ppc, "persist.sys.omc.\tu:object_r:radio_prop:s0", "persist.sys.omc.")
+        ensure_config_line(ppc, "persist.sys.sec_subid\tu:object_r:radio_prop:s0", "persist.sys.sec_subid")
 
     # Populate /optics and /prism/etc from unpacked HOME_CSC_OXM (55+ global regions) so scs/OMCAgent
     # sets ro.csc.*, countryiso, and global carrier/IMS/GamingHub/Themes/Bixby/AI configs.
@@ -2051,6 +2114,7 @@ def main() -> int:
             for sub in ("app", "priv-app", "preload", "HWRDB", "sipdb"):
                 (prism_dst / sub).mkdir(exist_ok=True)
             shutil.copytree(prism_etc_src, prism_dst / "etc", symlinks=True)
+            write_text_atomic(prism_dst / "etc/sales_code.dat", "INS\n")
             prism_rc = prism_dst / "etc/init/init.rc"
             if prism_rc.is_file():
                 prc_lines = []
