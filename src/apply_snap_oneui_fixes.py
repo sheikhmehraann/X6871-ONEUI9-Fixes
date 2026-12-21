@@ -1627,6 +1627,28 @@ def main() -> int:
         elif _ril_b.count(_sms_new1) == 1 and _ril_b.count(_sms_new2) == 1:
             print("[ril] libmtk-ril.so incoming SMS patches already applied")
 
+    mipc_ril_so = sr / "vendor/lib64/libmtkmipc-ril.so"
+    if mipc_ril_so.is_file():
+        _mril_b = bytearray(mipc_ril_so.read_bytes())
+        _msms_old1 = bytes.fromhex("610a8052e2031f2a0485fd9760000036")
+        _msms_new1 = bytes.fromhex("610a8052e2031f2a0485fd971f2003d5")
+        _msms_old2 = bytes.fromhex("610a8052e2031f2aba78fd97c00a0036")
+        _msms_new2 = bytes.fromhex("610a8052e2031f2aba78fd971f2003d5")
+        _mril_changed = False
+        if _mril_b.count(_msms_old1) == 1:
+            _mi1 = _mril_b.index(_msms_old1)
+            _mril_b[_mi1 : _mi1 + len(_msms_old1)] = _msms_new1
+            _mril_changed = True
+        if _mril_b.count(_msms_old2) == 1:
+            _mi2 = _mril_b.index(_msms_old2)
+            _mril_b[_mi2 : _mi2 + len(_msms_old2)] = _msms_new2
+            _mril_changed = True
+        if _mril_changed:
+            mipc_ril_so.write_bytes(_mril_b)
+            print("[ril] patched libmtkmipc-ril.so RtmGsmSmsCtrl to allow incoming SMS URCs")
+        elif _mril_b.count(_msms_new1) == 1 and _mril_b.count(_msms_new2) == 1:
+            print("[ril] libmtkmipc-ril.so incoming SMS patches already applied")
+
     dax_bin_src = pvr / "firmware/dax_param.bin"
     if dax_bin_src.is_file():
         copy_unlink(dax_bin_src, sr / "vendor/firmware/dax_param.bin", 0o644)
