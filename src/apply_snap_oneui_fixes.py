@@ -184,7 +184,7 @@ def _strip_shared_uid_manifest(m: bytes) -> bytes:
     return m
 
 
-def _patch_ims_apk(ims_bytes: bytes) -> bytes:
+def _patch_ims_apk(ims_bytes: bytes, volte_dex: bytes | None = None) -> bytes:
     """Patch Stock MTK ImsService.apk for standalone non-phone-UID execution and v2-sign it."""
     import hashlib, io, zipfile, zlib
     dex_patches = [
@@ -204,6 +204,7 @@ def _patch_ims_apk(ims_bytes: bytes) -> bytes:
         (0x2AC3A4, "6e20786b5000", "000000000000"),
         (0x2DF7DC, "1a00b9bf", "12000f00"),
         (0x2DFCFC, "1a008141", "0e000000"),
+        (0x2E4DC4, "2200bc0d", "0e000000"),
     ]
     buf = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(ims_bytes), "r") as zin, zipfile.ZipFile(buf, "w") as zout:
@@ -223,6 +224,9 @@ def _patch_ims_apk(ims_bytes: bytes) -> bytes:
                     "com.newcall.permission.BIND_ARCALL_SERVICE": "com.mtkcall.permission.BIND_ARCALL_SERVICE",
                     "com.mediatek.presence.permission.PRESENCE": "android.permission.CONNECTIVITY_USE_RESTRICTED_NETWORKS",
                     "com.mediatek.permission.START_WFO_SERVICE": "android.permission.WRITE_SECURE_SETTINGS",
+                    "com.transsion.tranradionet.START_RADIO_NET_SERVICE": "android.permission.STATUS_BAR",
+                    "androidx.startup.InitializationProvider": "com.mediatek.ims.VolteIconProvider",
+                    "androidx.legacy.coreutils.androidx-startup": "com.mediatek.ims.volteicon",
                 })
                 b = bytearray(data)
                 idx_tsdk = b.find(b"\x24\x00\x00\x00", 0x2300)
@@ -233,6 +237,10 @@ def _patch_ims_apk(ims_bytes: bytes) -> bytes:
             ni.compress_type = info.compress_type
             ni.external_attr = info.external_attr
             zout.writestr(ni, data)
+        if volte_dex is not None:
+            ni2 = zipfile.ZipInfo("classes2.dex", (2009, 1, 1, 0, 0, 0))
+            ni2.compress_type = zipfile.ZIP_DEFLATED
+            zout.writestr(ni2, volte_dex)
     return _sign_apk_v2(buf.getvalue())
 
 
@@ -1886,6 +1894,9 @@ def main() -> int:
                 "    mount none /data/efs /efs bind\n"
                 "    omc_update\n"
                 "    exec_start scs\n",
+            ).replace(
+                "on property:ro.persistent_properties.ready=true\n    exec_start scs\n",
+                "on property:ro.persistent_properties.ready=true\n",
             )
             if scs_new != scs_txt:
                 write_text_atomic(scs_rc, scs_new)
@@ -2186,7 +2197,9 @@ def main() -> int:
         se_fs = pr / "config/system_ext_fs_config"
         ims_app_dir = pr / "system_ext/priv-app/ImsService"
         ims_app_dir.mkdir(parents=True, exist_ok=True)
-        ims_patched = _patch_ims_apk((ims_dir / "ImsService.apk").read_bytes())
+        volte_dex_p = ims_dir / "volte_icon_classes2.dex"
+        volte_dex_b = volte_dex_p.read_bytes() if volte_dex_p.is_file() else None
+        ims_patched = _patch_ims_apk((ims_dir / "ImsService.apk").read_bytes(), volte_dex_b)
         ims_dst = ims_app_dir / "ImsService.apk"
         if ims_dst.exists() or ims_dst.is_symlink():
             ims_dst.unlink()
