@@ -850,26 +850,56 @@ def main() -> int:
                 off = dex_off + 0x53FF20
                 if buf[off : off + 4] in (b"\x54\x11\xb0\x71", b"\x1a\x01\x00\x00"):
                     buf[off : off + 4] = b"\x1a\x01\xdb\xad"
-                    buf[dex_off + 12 : dex_off + 32] = _hl.sha1(buf[dex_off + 32 : dex_off + fsz]).digest()
-                    _st.pack_into("<I", buf, dex_off + 8, _zl.adler32(buf[dex_off + 12 : dex_off + fsz]) & 0xFFFFFFFF)
-                    crc_new = _zl.crc32(buf[dex_off : dex_off + usz]) & 0xFFFFFFFF
-                    _st.pack_into("<I", buf, 14, crc_new)
-                    eocd = buf.rfind(b"PK\x05\x06")
-                    cd_off, = _st.unpack_from("<I", buf, eocd + 16)
-                    if buf[cd_off : cd_off + 4] == b"PK\x01\x02" and _st.unpack_from("<I", buf, cd_off + 16)[0] == crc_old:
-                        _st.pack_into("<I", buf, cd_off + 16, crc_new)
-                        svc_jar.unlink()
-                        svc_jar.write_bytes(buf)
-                        os.chmod(svc_jar, 0o644)
-                        for oat_name in (
-                            "services.art", "services.art.fsv_meta",
-                            "services.odex", "services.odex.fsv_meta",
-                            "services.vdex", "services.vdex.fsv_meta",
-                        ):
-                            oat_p = pr / "system/system/framework/oat/arm64" / oat_name
-                            if oat_p.exists():
-                                oat_p.unlink()
-                        print("[services.jar] patched SemUdfpsHelper nits string in-place + cleared stale oat/services.*")
+                # Patch KnoxGuardSeService + KnoxGuard30Service lock/TA methods so missing
+                # Samsung KG 3.0 AIDL/TA never triggers error 8135 device lock on Setup Wizard.
+                kg_patches = [
+                    (0x123a7ac, b"\x62\x00\x40\x8c",                 b"\x0e\x00\x00\x00"),
+                    (0x123af48, b"\x1b\x00\x32\x7f\x02\x00",         b"\x0e\x00\x00\x00\x00\x00"),
+                    (0x123b1bc, b"\x62\x00\x49\x8c",                 b"\x0e\x00\x00\x00"),
+                    (0x123a828, b"\x71\x00\xd9\xd3\x00\x00",         b"\x0e\x00\x00\x00\x00\x00"),
+                    (0x12dea94, b"\x62\x01\x40\x8c",                 b"\x12\x00\x0f\x00"),
+                    (0x12394f8, b"\x62\x00\x40\x8c",                 b"\x12\x00\x0f\x00"),
+                    (0x12398b8, b"\x12\x00\x6e\x20\xf8\xd3\x01\x00", b"\x12\x00\x0f\x00\x00\x00\x00\x00"),
+                    (0x12398d4, b"\x60\x01\x1a\x8c",                 b"\x12\x00\x0f\x00"),
+                    (0x123f258, b"\x1a\x00\xb2\xd4",                 b"\x12\x00\x0f\x00"),
+                    (0x123f830, b"\x1a\x00\xb2\xd4",                 b"\x12\x00\x0f\x00"),
+                    (0x124151c, b"\x1a\x00\xb2\xd4",                 b"\x0e\x00\x00\x00"),
+                    (0x12410d0, b"\x1a\x01\xb2\xd4",                 b"\x0e\x00\x00\x00"),
+                    (0x123f638, b"\x62\x01\xf3\x8c",                 b"\x12\x00\x0f\x00"),
+                    (0x123f7c4, b"\x62\x00\xf3\x8c",                 b"\x12\x00\x0f\x00"),
+                    (0x123fce0, b"\x1a\x01\xb2\xd4",                 b"\x12\x00\x0f\x00"),
+                    (0x123fd04, b"\x1a\x00\xb2\xd4",                 b"\x12\x00\x0f\x00"),
+                ]
+                kg_patched = 0
+                for kg_off, kg_orig, kg_rep in kg_patches:
+                    abs_kg = dex_off + kg_off
+                    if buf[abs_kg : abs_kg + len(kg_orig)] == kg_orig:
+                        buf[abs_kg : abs_kg + len(kg_rep)] = kg_rep
+                        kg_patched += 1
+                sec_pos = 0
+                while sec_pos < usz and buf[dex_off + sec_pos : dex_off + sec_pos + 4] == b"dex\n":
+                    s_fsz, = _st.unpack_from("<I", buf, dex_off + sec_pos + 32)
+                    buf[dex_off + sec_pos + 12 : dex_off + sec_pos + 32] = _hl.sha1(buf[dex_off + sec_pos + 32 : dex_off + sec_pos + s_fsz]).digest()
+                    _st.pack_into("<I", buf, dex_off + sec_pos + 8, _zl.adler32(buf[dex_off + sec_pos + 12 : dex_off + sec_pos + s_fsz]) & 0xFFFFFFFF)
+                    sec_pos += s_fsz
+                crc_new = _zl.crc32(buf[dex_off : dex_off + usz]) & 0xFFFFFFFF
+                _st.pack_into("<I", buf, 14, crc_new)
+                eocd = buf.rfind(b"PK\x05\x06")
+                cd_off, = _st.unpack_from("<I", buf, eocd + 16)
+                if buf[cd_off : cd_off + 4] == b"PK\x01\x02" and _st.unpack_from("<I", buf, cd_off + 16)[0] == crc_old:
+                    _st.pack_into("<I", buf, cd_off + 16, crc_new)
+                    svc_jar.unlink()
+                    svc_jar.write_bytes(buf)
+                    os.chmod(svc_jar, 0o644)
+                    for oat_name in (
+                        "services.art", "services.art.fsv_meta",
+                        "services.odex", "services.odex.fsv_meta",
+                        "services.vdex", "services.vdex.fsv_meta",
+                    ):
+                        oat_p = pr / "system/system/framework/oat/arm64" / oat_name
+                        if oat_p.exists():
+                            oat_p.unlink()
+                    print(f"[services.jar] patched SemUdfpsHelper + KnoxGuard ({kg_patched}/16) + cleared stale oat/services.*")
 
     # 10c. Disable Samsung bootchecker (rescueparty_by_bootchecker R2) so soft reboots
     # and live framework/HAL tests do not reboot DSU back to stock.
@@ -2176,6 +2206,9 @@ def main() -> int:
         "ro.telephony.sim_slots.count=": "ro.telephony.sim_slots.count=2",
     }
     drop_prefixes = (
+        "import /proc/tkv",
+        "ro.tkv_name=",
+        "ro.product.otad.support=",
         "ro.tr_build.bom=",
         "ro.tran.odm.version=",
         "import /mnt/vendor/tr_manifest/build.prop",
@@ -2208,6 +2241,14 @@ def main() -> int:
             ("ro.product.name_for_attestation=m3qxxx", "ro.product.name_for_attestation="),
             ("ro.product.model=SM-S948B", "ro.product.model="),
             ("ro.build.product=m3q", "ro.build.product="),
+            ("ro.build.id=CP2A.260605.016", "ro.build.id="),
+            ("ro.build.display.id=CP2A.260605.016.S948BXXS7BZL3", "ro.build.display.id="),
+            ("ro.build.version.incremental=S948BXXS7BZL3", "ro.build.version.incremental="),
+            ("ro.build.date=Thu Dec  3 11:20:13 KST 2026", "ro.build.date="),
+            ("ro.build.date.utc=1796264413", "ro.build.date.utc="),
+            ("ro.build.version.release_or_codename=17", "ro.build.version.release_or_codename="),
+            ("ro.build.version.base_os=samsung/m3qxxx/m3q:17/CP2A.260605.016/S948BXXU5BZJA_OXM5BZJA:user/release-keys", "ro.build.version.base_os="),
+            ("ro.odm.tr_nfc.feature.support=1", "ro.odm.tr_nfc.feature.support="),
             (f"ro.build.fingerprint={sam_fp}", "ro.build.fingerprint="),
             ("ro.product.system_dlkm.brand=samsung", "ro.product.system_dlkm.brand="),
             ("ro.product.system_dlkm.manufacturer=samsung", "ro.product.system_dlkm.manufacturer="),
