@@ -1600,6 +1600,41 @@ def main() -> int:
             if optics_dst.exists():
                 shutil.rmtree(optics_dst)
             shutil.copytree(optics_src, optics_dst, symlinks=True)
+            for _csc_f in optics_dst.glob("configs/carriers/single/*/conf/system/cscfeature.xml"):
+                try:
+                    _raw_cf = _csc_f.read_bytes()
+                    _d_cf = bytearray(len(_raw_cf))
+                    for _i, _b in enumerate(_raw_cf):
+                        _k = _i % 256
+                        _s = _shifts[_k]
+                        _x = ((_b << _s) | (_b >> (8 - _s))) & 0xFF if _s else _b
+                        _d_cf[_i] = _x ^ _salts[_k]
+                    _txt_cf = gzip.decompress(bytes(_d_cf)).decode("utf-8")
+                    if "CscFeature_SetupWizard_ConfigProvidedCountrySet" in _txt_cf or "CscFeature_SetupWizard_SupportEsimAsPrimary>TRUE" in _txt_cf:
+                        _extra_cc = "IN_IN;ID_ID;AE_AE;SA_SA;MY_MY;TH_TH;VN_VN;PH_PH;SG_SG;PK_PK;BD_BD;LK_LK;NP_NP;EG_EG;TR_TR;ZA_ZA;RU_RU;KZ_KZ;BR_BR;MX_MX;US_US;CA_CA;AU_AU;NZ_NZ;"
+                        _new_cf = _txt_cf
+                        if "<CscFeature_SetupWizard_ConfigProvidedCountrySet>" in _new_cf and "IN_IN;" not in _new_cf:
+                            _new_cf = _new_cf.replace(
+                                "<CscFeature_SetupWizard_ConfigProvidedCountrySet>",
+                                "<CscFeature_SetupWizard_ConfigProvidedCountrySet>" + _extra_cc,
+                            )
+                        _new_cf = _new_cf.replace(
+                            "<CscFeature_SetupWizard_SupportEsimAsPrimary>TRUE</CscFeature_SetupWizard_SupportEsimAsPrimary>",
+                            "<CscFeature_SetupWizard_SupportEsimAsPrimary>FALSE</CscFeature_SetupWizard_SupportEsimAsPrimary>",
+                        )
+                        _gz_cf = gzip.compress(_new_cf.encode("utf-8"))
+                        _out_cf = bytearray(len(_gz_cf))
+                        for _i, _b in enumerate(_gz_cf):
+                            _k = _i % 256
+                            _x = _b ^ _salts[_k]
+                            _s = _shifts[_k]
+                            _out_cf[_i] = ((_x >> _s) | (_x << (8 - _s))) & 0xFF if _s else _x
+                        _tmp_cf = _csc_f.with_name(_csc_f.name + ".tmp_ephs")
+                        _tmp_cf.write_bytes(bytes(_out_cf))
+                        os.replace(_tmp_cf, _csc_f)
+                        os.chmod(_csc_f, 0o644)
+                except Exception:
+                    pass
         if prism_etc_src.is_dir():
             prism_dst = pr / "system/prism"
             if prism_dst.exists():
