@@ -683,6 +683,10 @@ def main() -> int:
             "(allow hal_health_default efs_file (dir (search getattr open)))",
             "(allow radio_202504 efs_file (dir (search getattr open write add_name remove_name)))",
             "(allow radio_202504 efs_file (file (create getattr open read write setattr unlink lock)))",
+            "(allow hal_health_default sysfs_pump_express (file (read open getattr)))",
+            "(allow ddexe ttyGS_device (chr_file (read write open getattr)))",
+            "(allow system_server_202504 dumplog_data_file (dir (search getattr open read)))",
+            "(allow system_server_202504 proc_net_tcp_udp (file (read open getattr)))",
         ):
             if rule not in cil_text:
                 cil_text = cil_text.rstrip() + "\n" + rule + "\n"
@@ -789,7 +793,11 @@ def main() -> int:
             "    restart vendor.ril-daemon-mtk\n"
             "    restart x6871_fod_overlay\n\n"
             "on property:init.svc.surfaceflinger=restarting\n"
-            "    restart x6871_fod_overlay\n",
+            "    restart x6871_fod_overlay\n\n"
+            "on property:sys.boot_completed=1\n"
+            "    write /proc/sys/vm/swappiness 20\n"
+            "    stop imsd\n"
+            "    exec - root -- /system/bin/sh -c 'pm disable-user --user 0 com.sec.imsservice >/dev/null 2>&1; chcon -R u:object_r:radio_data_file:s0 /data/efs/sec_efs/sim_profile.db* 2>/dev/null || true'\n",
         )
         os.chmod(fod_rc, 0o644)
         pfc = pr / "system/system/etc/selinux/plat_file_contexts"
@@ -1322,12 +1330,12 @@ def main() -> int:
                 blk = m.group(1)
                 blk = re.sub(
                     r'(<Param name="dl_analog_gain" value=")[^"]+("/>)',
-                    lambda x: x.group(1) + ",".join(["4"] * 41) + x.group(2),
+                    lambda x: x.group(1) + ",".join(["2"] * 41) + x.group(2),
                     blk,
                 )
                 blk = re.sub(
                     r'(<Param name="dl_total_gain" value=")[^"]+("/>)',
-                    lambda x: x.group(1) + ",".join(f"{4 - i}.000000" for i in range(41)) + x.group(2),
+                    lambda x: x.group(1) + ",".join(f"{2 - i}.000000" for i in range(41)) + x.group(2),
                     blk,
                 )
                 return blk
@@ -1360,6 +1368,11 @@ def main() -> int:
         st_new = re.sub(r"STAGE_EFFECT_SOUNDBOOSTER(?:_EQ)?(?::lazy)?\|?", "", st_txt)
         st_new = re.sub(r"\|([ \t]*$)", r"\1", st_new, flags=re.MULTILINE)
         st_new = re.sub(r"^([ \t]*(?:postfx|integ-pre|integ-post))[ \t]*$", r"\1 STAGE_EFFECT_NONE", st_new, flags=re.MULTILINE)
+        if "\na2dp {" in st_new and "\nsuboutput {" in st_new:
+            _ai = st_new.index("\na2dp {")
+            _aj = st_new.index("\nsuboutput {", _ai)
+            _ab = re.sub(r"(prefx|postfx|integ-pre|integ-post|globalfx)\s+[^\r\n]+", r"\1 STAGE_EFFECT_NONE", st_new[_ai:_aj])
+            st_new = st_new[:_ai] + _ab + st_new[_aj:]
         if st_new != st_txt:
             write_text_atomic(stage_cfg, st_new)
             print("[stage_policy.conf] bypassed SoundBoosterPlus/SoundBoosterEQ on media outputs")
@@ -1375,6 +1388,11 @@ def main() -> int:
             ("bluetooth.profile.mcp.server.enabled", "false"),
             ("bluetooth.profile.ccp.server.enabled", "false"),
             ("persist.vendor.bluetooth.leaudio_mode", "ums"),
+            ("persist.vendor.vonr_setting_support", "1"),
+            ("persist.vendor.mtk.vonr.force.enable", "1"),
+            ("persist.vendor.mtk.vodata.enable", "1"),
+            ("ro.vendor.vodata_support", "1"),
+            ("ro.vendor.mtk_backlight_hwc_support", "1"),
         ):
             ensure_config_line(vendor_bp_audio, f"{_bt_k}={_bt_v}", f"{_bt_k}=")
 
@@ -1406,11 +1424,12 @@ def main() -> int:
             _dax_t = read_text(dax_dst)
             _dax_t = _dax_t.replace('<volume-leveler-enable value="true" />', '<volume-leveler-enable value="false" />')
             _dax_t = _dax_t.replace('<bass-enhancer-enable value="false" />', '<bass-enhancer-enable value="true" />')
-            _dax_t = _dax_t.replace('<bass-enhancer-boost value="192" />', '<bass-enhancer-boost value="288" />')
+            _dax_t = _dax_t.replace('<bass-enhancer-boost value="192" />', '<bass-enhancer-boost value="256" />')
             _dax_t = _dax_t.replace('<system-gain value ="-8" />', '<system-gain value ="0" />')
             _dax_t = _dax_t.replace('<system-gain value ="-16" />', '<system-gain value ="0" />')
             _dax_t = _dax_t.replace('<system-gain value ="-20" />', '<system-gain value ="0" />')
-            _dax_t = _dax_t.replace('<calibration-boost value="0" />', '<calibration-boost value="64" />')
+            _dax_t = _dax_t.replace('<calibration-boost value="0" />', '<calibration-boost value="32" />')
+            _dax_t = _dax_t.replace('<calibration-boost value="144" />', '<calibration-boost value="32" />')
             write_text_atomic(dax_dst, _dax_t)
         ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/dolby(/.*)? u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/dolby(/.*)?")
         ensure_config_line(vfs, "vendor/etc/dolby 0 0 0755", "vendor/etc/dolby")
@@ -1424,11 +1443,12 @@ def main() -> int:
         _o_dax_t = read_text(o_dax_dir / "dax-default.xml")
         _o_dax_t = _o_dax_t.replace('<volume-leveler-enable value="true" />', '<volume-leveler-enable value="false" />')
         _o_dax_t = _o_dax_t.replace('<bass-enhancer-enable value="false" />', '<bass-enhancer-enable value="true" />')
-        _o_dax_t = _o_dax_t.replace('<bass-enhancer-boost value="192" />', '<bass-enhancer-boost value="384" />')
+        _o_dax_t = _o_dax_t.replace('<bass-enhancer-boost value="192" />', '<bass-enhancer-boost value="256" />')
         _o_dax_t = _o_dax_t.replace('<system-gain value ="-8" />', '<system-gain value ="0" />')
         _o_dax_t = _o_dax_t.replace('<system-gain value ="-16" />', '<system-gain value ="0" />')
         _o_dax_t = _o_dax_t.replace('<system-gain value ="-20" />', '<system-gain value ="0" />')
-        _o_dax_t = _o_dax_t.replace('<calibration-boost value="0" />', '<calibration-boost value="48" />')
+        _o_dax_t = _o_dax_t.replace('<calibration-boost value="0" />', '<calibration-boost value="32" />')
+        _o_dax_t = _o_dax_t.replace('<calibration-boost value="144" />', '<calibration-boost value="32" />')
         write_text_atomic(o_dax_dir / "dax-default.xml", _o_dax_t)
         ensure_config_line(ofc, r"/odm/etc/vconfig/audio/dolby(/.*)? u:object_r:vendor_configs_file:s0", r"/odm/etc/vconfig/audio/dolby(/.*)?")
         ensure_config_line(ofs, "odm/etc/vconfig/audio/dolby 0 0 0755", "odm/etc/vconfig/audio/dolby")
