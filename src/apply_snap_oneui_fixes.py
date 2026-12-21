@@ -796,8 +796,8 @@ def main() -> int:
                 changed = True
             if line.strip() == "on post-fs-data":
                 if not any(l.strip().startswith("mkdir /data/DownFilters ") for l in lines):
-                    out.append("    mkdir /data/DownFilters 0775 system system")
-                    out.append("    mkdir /data/DownFilters/MyFilter 0775 system system")
+                    out.append("    mkdir /data/DownFilters 0777 system system")
+                    out.append("    mkdir /data/DownFilters/MyFilter 0777 system system")
                     out.append("    restorecon_recursive /data/DownFilters")
                     out.append("    exec - root root -- /system/bin/restorecon -RF /data/DownFilters")
                     changed = True
@@ -1939,6 +1939,223 @@ def main() -> int:
                         print(f"[SecNfc.apk] patched isJdmProductOrKernelDriverExist()Z -> true (CRC 0x{_crc:08x} -> 0x{_ncrc:08x})")
                     break
                 _p += 46 + _nl + _el + _cl
+
+    # Also copy OneUI dax_param.bin into vendor/firmware if present
+    dax_bin_src = pvr / "firmware/dax_param.bin"
+    if dax_bin_src.is_file():
+        v_fw_dir = sr / "vendor/firmware"
+        v_fw_dir.mkdir(parents=True, exist_ok=True)
+        copy_unlink(dax_bin_src, v_fw_dir / "dax_param.bin", 0o644)
+        ensure_config_line(vfc, r"/(vendor|system/vendor)/firmware/dax_param\.bin u:object_r:vendor_firmware_file:s0", r"/(vendor|system/vendor)/firmware/dax_param\.bin")
+        ensure_config_line(vfs, "vendor/firmware/dax_param.bin 0 0 0644", "vendor/firmware/dax_param.bin")
+        print("[dolby] installed OneUI vendor/firmware/dax_param.bin")
+
+    # Patch TelephonyUI.apk classes3.dex in-place: always include NR_ONLY (23 = 5G only) in Lj7/a;.a
+    tui_apk = pr / "system/system/priv-app/TelephonyUI/TelephonyUI.apk"
+    if tui_apk.is_file():
+        import hashlib as _hl, struct as _st, zlib as _zl
+        tbuf = bytearray(tui_apk.read_bytes())
+        teocd = tbuf.rfind(b"PK\x05\x06")
+        if teocd != -1:
+            tcd_sz, tcd_off = _st.unpack_from("<II", tbuf, teocd + 12)
+            tp = tcd_off
+            while tp < tcd_off + tcd_sz:
+                tcomp = _st.unpack_from("<H", tbuf, tp + 10)[0]
+                tcrc, tcsz, tusz = _st.unpack_from("<III", tbuf, tp + 16)
+                tnl, tel, tcl = _st.unpack_from("<HHH", tbuf, tp + 28)
+                tlh = _st.unpack_from("<I", tbuf, tp + 42)[0]
+                tnm = tbuf[tp + 46 : tp + 46 + tnl].decode("utf-8", errors="replace")
+                if tnm == "classes3.dex" and tcomp == 0 and tcsz == tusz:
+                    tlnl, tlel = _st.unpack_from("<HH", tbuf, tlh + 26)
+                    tds = tlh + 30 + tlnl + tlel
+                    tdex = bytearray(tbuf[tds : tds + tusz])
+                    expected = bytes.fromhex("130018005221dd9c71205aed10000a00380017005522e09c38021300")
+                    if bytes(tdex[0x442CC2 : 0x442CC2 + len(expected)]) == expected:
+                        tdex[0x442CC2 + 16 : 0x442CC2 + 20] = b"\x00\x00\x00\x00"
+                        tdex[0x442CC2 + 24 : 0x442CC2 + 28] = b"\x00\x00\x00\x00"
+                        tdex[12:32] = _hl.sha1(tdex[32:]).digest()
+                        _st.pack_into("<I", tdex, 8, _zl.adler32(tdex[12:]) & 0xFFFFFFFF)
+                        tncrc = _zl.crc32(tdex) & 0xFFFFFFFF
+                        tbuf[tds : tds + tusz] = tdex
+                        _st.pack_into("<I", tbuf, tlh + 14, tncrc)
+                        _st.pack_into("<I", tbuf, tp + 16, tncrc)
+                        tui_tmp = tui_apk.with_name(tui_apk.name + ".tmp_ephs")
+                        tui_tmp.write_bytes(bytes(tbuf))
+                        os.replace(tui_tmp, tui_apk)
+                        os.chmod(tui_apk, 0o644)
+                        tui_oat = pr / "system/system/priv-app/TelephonyUI/oat/arm64"
+                        if tui_oat.is_dir():
+                            for op in tui_oat.iterdir():
+                                if op.is_file():
+                                    op.unlink()
+                        print(f"[TelephonyUI.apk] patched Lj7/a;.a to always expose 5G only (NR_ONLY=23) (CRC 0x{tcrc:08x} -> 0x{tncrc:08x})")
+                    break
+                tp += 46 + tnl + tel + tcl
+
+    # Install Stock MTK ImsService (com.mediatek.ims) + mediatek framework jars + libimsma*.so
+    # so VoLTE/VoNR/Calling works globally on MTK modem (ro.vendor.md_auto_setup_ims=1).
+    ims_dir = work_dir / "ims_assets"
+    if ims_dir.is_dir():
+        se_fc = pr / "config/system_ext_file_contexts"
+        se_fs = pr / "config/system_ext_fs_config"
+        ims_app_dir = pr / "system_ext/priv-app/ImsService"
+        ims_app_dir.mkdir(parents=True, exist_ok=True)
+        copy_unlink(ims_dir / "ImsService.apk", ims_app_dir / "ImsService.apk", 0o644)
+        ensure_config_line(se_fc, r"/system_ext/priv-app/ImsService(/.*)? u:object_r:system_file:s0", r"/system_ext/priv-app/ImsService")
+        ensure_config_line(se_fs, "system_ext/priv-app/ImsService 0 0 0755", "system_ext/priv-app/ImsService")
+        ensure_config_line(se_fs, "system_ext/priv-app/ImsService/ImsService.apk 0 0 0644", "system_ext/priv-app/ImsService/ImsService.apk")
+
+        sc_dir = pr / "system_ext/etc/sysconfig"
+        sc_dir.mkdir(parents=True, exist_ok=True)
+        copy_unlink(ims_dir / "com.mediatek.ims.config.xml", sc_dir / "com.mediatek.ims.config.xml", 0o644)
+        ensure_config_line(se_fc, r"/system_ext/etc/sysconfig/com\.mediatek\.ims\.config\.xml u:object_r:system_file:s0", r"/system_ext/etc/sysconfig/com\.mediatek\.ims\.config\.xml")
+        ensure_config_line(se_fs, "system_ext/etc/sysconfig/com.mediatek.ims.config.xml 0 0 0644", "system_ext/etc/sysconfig/com.mediatek.ims.config.xml")
+
+        se_perm = pr / "system_ext/etc/permissions"
+        se_perm.mkdir(parents=True, exist_ok=True)
+        copy_unlink(ims_dir / "system-ext-permissions-mediatek.xml", se_perm / "system-ext-permissions-mediatek.xml", 0o644)
+        ensure_config_line(se_fc, r"/system_ext/etc/permissions/system-ext-permissions-mediatek\.xml u:object_r:system_file:s0", r"/system_ext/etc/permissions/system-ext-permissions-mediatek\.xml")
+        ensure_config_line(se_fs, "system_ext/etc/permissions/system-ext-permissions-mediatek.xml 0 0 0644", "system_ext/etc/permissions/system-ext-permissions-mediatek.xml")
+
+        sys_perm = pr / "system/system/etc/permissions"
+        sys_perm.mkdir(parents=True, exist_ok=True)
+        copy_unlink(ims_dir / "privapp-permissions-mediatek.xml", sys_perm / "privapp-permissions-mediatek.xml", 0o644)
+        ensure_config_line(pfc, r"/system/etc/permissions/privapp-permissions-mediatek\.xml u:object_r:system_file:s0", r"/system/etc/permissions/privapp-permissions-mediatek\.xml")
+        ensure_config_line(sfc, r"/system/system/etc/permissions/privapp-permissions-mediatek\.xml u:object_r:system_file:s0", r"/system/system/etc/permissions/privapp-permissions-mediatek\.xml")
+        ensure_config_line(sfs, "system/system/etc/permissions/privapp-permissions-mediatek.xml 0 0 0644", "system/system/etc/permissions/privapp-permissions-mediatek.xml")
+
+        se_fw = pr / "system_ext/framework"
+        se_fw.mkdir(parents=True, exist_ok=True)
+        for jfile in sorted((ims_dir / "framework").glob("*.jar")):
+            copy_unlink(jfile, se_fw / jfile.name, 0o644)
+            esc_j = jfile.name.replace(".", r"\.")
+            ensure_config_line(se_fc, rf"/system_ext/framework/{esc_j} u:object_r:system_file:s0", rf"/system_ext/framework/{esc_j}")
+            ensure_config_line(se_fs, f"system_ext/framework/{jfile.name} 0 0 0644", f"system_ext/framework/{jfile.name}")
+
+        se_lib = pr / "system_ext/lib64"
+        se_lib.mkdir(parents=True, exist_ok=True)
+        for lfile in sorted((ims_dir / "lib64").glob("*.so")):
+            copy_unlink(lfile, se_lib / lfile.name, 0o644)
+            esc_l = lfile.name.replace(".", r"\.")
+            ensure_config_line(se_fc, rf"/system_ext/lib64/{esc_l} u:object_r:system_lib_file:s0", rf"/system_ext/lib64/{esc_l}")
+            ensure_config_line(se_fs, f"system_ext/lib64/{lfile.name} 0 0 0644", f"system_ext/lib64/{lfile.name}")
+
+        bcp_p = pr / "system/system/etc/classpaths/bootclasspath.pb"
+        bcp_mtk_p = ims_dir / "stock_bcp_mediatek.bin"
+        if bcp_p.is_file() and bcp_mtk_p.is_file():
+            bcp_raw = bcp_p.read_bytes()
+            if b"mediatek-ims-base.jar" not in bcp_raw:
+                anchor = b"/apex/com.android.i18n/javalib/core-icu4j.jar"
+                aidx = bcp_raw.find(anchor)
+                if aidx != -1 and aidx >= 4:
+                    ins_at = aidx - 4
+                    new_bcp = bcp_raw[:ins_at] + bcp_mtk_p.read_bytes() + bcp_raw[ins_at:]
+                    bcp_tmp = bcp_p.with_name("bootclasspath.pb.tmp_ephs")
+                    bcp_tmp.write_bytes(new_bcp)
+                    os.replace(bcp_tmp, bcp_p)
+                    os.chmod(bcp_p, 0o644)
+                    print("[ims] injected Stock mediatek-*.jar entries into bootclasspath.pb")
+
+        # Patch CarrierConfig.apk res/xml/vendor.xml so ImsResolver binds com.mediatek.ims globally
+        cc_apk = pr / "system_ext/priv-app/CarrierConfig/CarrierConfig.apk"
+        if cc_apk.is_file():
+            import struct as _st, zipfile as _zf
+            def _enc_u8(s: str) -> bytes:
+                b = s.encode("utf-8")
+                u16 = len(s.encode("utf-16-le")) // 2
+                u8 = len(b)
+                out = bytearray()
+                for n in (u16, u8):
+                    if n >= 0x80:
+                        out.append(((n >> 8) & 0x7F) | 0x80)
+                        out.append(n & 0xFF)
+                    else:
+                        out.append(n)
+                out.extend(b)
+                out.append(0)
+                return bytes(out)
+            def _dec_u8(buf: bytes, pos: int):
+                b0 = buf[pos]; pos += 1
+                if b0 & 0x80: pos += 1
+                b1 = buf[pos]; pos += 1
+                u8l = ((b1 & 0x7F) << 8) | buf[pos] if (b1 & 0x80) else b1
+                if b1 & 0x80: pos += 1
+                return buf[pos : pos + u8l].decode("utf-8"), pos + u8l + 1
+
+            with _zf.ZipFile(cc_apk, "r") as zin:
+                vxml_orig = zin.read("res/xml/vendor.xml")
+                entries = [(info, zin.read(info.filename)) for info in zin.infolist()]
+
+            sp_type, sp_hdr, sp_size, sp_cnt, style_cnt, flags, str_start, style_start = _st.unpack_from("<HHIIIIII", vxml_orig, 8)
+            if sp_type == 0x0001 and (flags & 0x100) and style_cnt == 0:
+                offs = list(_st.unpack_from(f"<{sp_cnt}I", vxml_orig, 36))
+                base = 8 + str_start
+                strs = []
+                for o in offs:
+                    s, _ = _dec_u8(vxml_orig, base + o)
+                    strs.append("com.mediatek.ims" if s == "com.sec.imsservice" else s)
+                def _es(s: str) -> int:
+                    if s in strs: return strs.index(s)
+                    strs.append(s)
+                    return len(strs) - 1
+                i_cc = _es("carrier_config")
+                i_st = _es("string")
+                i_bt = _es("boolean")
+                i_na = _es("name")
+                i_va = _es("value")
+                i_mtk = _es("com.mediatek.ims")
+                sks = [(_es(k), i_mtk) for k in ("config_ims_package_override_string", "config_ims_mmtel_package_override_string", "config_ims_rcs_package_override_string")]
+                bks = [(_es(k), True) for k in ("carrier_volte_available_bool", "carrier_vt_available_bool", "carrier_wfc_ims_available_bool", "carrier_vonr_available_bool")]
+                noffs, sblob = [], bytearray()
+                for s in strs:
+                    noffs.append(len(sblob))
+                    sblob.extend(_enc_u8(s))
+                while len(sblob) % 4:
+                    sblob.append(0)
+                nstr_start = 28 + 4 * len(strs)
+                nsp_size = nstr_start + len(sblob)
+                sp_chunk = _st.pack("<HHIIIIII", 0x0001, 28, nsp_size, len(strs), 0, flags, nstr_start, 0) + _st.pack(f"<{len(strs)}I", *noffs) + bytes(sblob)
+                def _se(ni, attrs):
+                    sz = 36 + 20 * len(attrs)
+                    b = bytearray(_st.pack("<HHIIIIIHHHHHH", 0x0102, 0x0010, sz, 1, 0xFFFFFFFF, 0xFFFFFFFF, ni, 0x0014, 0x0014, len(attrs), 0, 0, 0))
+                    for an, ar, at, ad in attrs:
+                        b.extend(_st.pack("<IIIHBBI", 0xFFFFFFFF, an, ar, 8, 0, at, ad))
+                    return bytes(b)
+                def _ee(ni): return _st.pack("<HHIIIII", 0x0103, 0x0010, 0x0018, 1, 0xFFFFFFFF, 0xFFFFFFFF, ni)
+                def _te(si): return _st.pack("<HHIIIIHBBI", 0x0104, 0x0010, 0x001C, 1, 0xFFFFFFFF, si, 8, 0, 0, 0)
+                inj = bytearray(_se(i_cc, []))
+                for ki, vi in sks:
+                    inj.extend(_se(i_st, [(i_na, ki, 0x03, ki)])); inj.extend(_te(vi)); inj.extend(_ee(i_st))
+                for ki, bv in bks:
+                    inj.extend(_se(i_bt, [(i_na, ki, 0x03, ki), (i_va, 0xFFFFFFFF, 0x12, 1 if bv else 0)])); inj.extend(_ee(i_bt))
+                inj.extend(_ee(i_cc))
+                rstart = 8 + sp_size
+                pos, ins = rstart, None
+                while pos < len(vxml_orig):
+                    ct, _, csz = _st.unpack_from("<HHI", vxml_orig, pos)
+                    if ct == 0x0102:
+                        ins = pos + csz
+                        break
+                    pos += csz
+                if ins is not None:
+                    rest = vxml_orig[rstart:ins] + bytes(inj) + vxml_orig[ins:]
+                    vxml_new = _st.pack("<HHI", 0x0003, 0x0008, 8 + len(sp_chunk) + len(rest)) + sp_chunk + rest
+                    cc_tmp = cc_apk.with_name("CarrierConfig.apk.tmp_ephs")
+                    with _zf.ZipFile(cc_tmp, "w") as zout:
+                        for info, content in entries:
+                            ni = _zf.ZipInfo(info.filename, info.date_time)
+                            ni.compress_type = info.compress_type
+                            ni.external_attr = info.external_attr
+                            zout.writestr(ni, vxml_new if info.filename == "res/xml/vendor.xml" else content)
+                    os.replace(cc_tmp, cc_apk)
+                    os.chmod(cc_apk, 0o644)
+                    cc_oat = pr / "system_ext/priv-app/CarrierConfig/oat/arm64"
+                    if cc_oat.is_dir():
+                        for op in cc_oat.iterdir():
+                            if op.is_file():
+                                op.unlink()
+                    print("[ims] patched CarrierConfig.apk res/xml/vendor.xml -> com.mediatek.ims + VoLTE/VoNR/VT/WFC")
+        print("[ims] installed Stock MTK ImsService.apk + mediatek-*.jar + libimsma*.so")
 
     print("APPLY_SNAP_DONE")
     return 0

@@ -272,6 +272,12 @@ def main() -> int:
             if pr.returncode != 0:
                 print(pr.stderr, file=sys.stderr)
                 return pr.returncode
+        ims_assets_dir = HERE / "ims_assets"
+        if ims_assets_dir.is_dir():
+            pr = run(adb + ["push", str(ims_assets_dir), "/data/local/tmp/snap_oneui_pack_work/ims_assets"])
+            if pr.returncode != 0:
+                print(pr.stderr, file=sys.stderr)
+                return pr.returncode
 
     sh_local = HERE / "_stage_and_pack.sh"
     try:
