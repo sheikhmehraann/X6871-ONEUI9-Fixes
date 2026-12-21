@@ -800,8 +800,10 @@ def main() -> int:
             "on property:sys.boot_completed=1\n"
             "    write /proc/sys/vm/swappiness 20\n"
             "    write /proc/sys/vm/page-cluster 0\n"
+            "    write /proc/sys/vm/vfs_cache_pressure 50\n"
+            "    write /proc/sys/vm/dirty_writeback_centisecs 3000\n"
             "    write /sys/kernel/tracing/tracing_on 0\n"
-            "    exec - root -- /system/bin/sh -c 'chcon -R u:object_r:radio_data_file:s0 /data/efs/sec_efs/sim_profile.db* 2>/dev/null || true; chcon -R u:object_r:system_app_data_file:s0 /data/overlays /data/DownFilters 2>/dev/null || true; r=$(settings get global ram_expand_size_list 2>/dev/null); if [ -z \"$r\" ] || [ \"$r\" = \"null\" ]; then settings put global ram_expand_size_list 2,4,6,8; settings put global ram_expand_size 4; fi'\n",
+            "    exec - root -- /system/bin/sh -c 'chcon -R u:object_r:radio_data_file:s0 /data/efs/sec_efs/sim_profile.db* 2>/dev/null || true; chcon -R u:object_r:system_app_data_file:s0 /data/overlays /data/DownFilters 2>/dev/null || true; r=$(settings get global ram_expand_size_list 2>/dev/null); if [ -z \"$r\" ] || [ \"$r\" = \"null\" ]; then settings put global ram_expand_size_list 2,4,6,8; settings put global ram_expand_size 4; fi; sz=$(settings get global ram_expand_size 2>/dev/null); case \"$sz\" in 2|4|6|8) ;; *) sz=4 ;; esac; tgt=$((sz * 1073741824)); cur=$(cat /sys/block/zram0/disksize 2>/dev/null); if [ -n \"$cur\" ] && [ \"$cur\" != \"$tgt\" ]; then swapoff /dev/block/zram0 2>/dev/null && echo 1 > /sys/block/zram0/reset && echo lz4 > /sys/block/zram0/comp_algorithm && echo \"$tgt\" > /sys/block/zram0/disksize && mkswap /dev/block/zram0 >/dev/null 2>&1 && swapon /dev/block/zram0 >/dev/null 2>&1 || true; fi'\n",
         )
         os.chmod(fod_rc, 0o644)
         pfc = pr / "system/system/etc/selinux/plat_file_contexts"
@@ -1347,11 +1349,11 @@ def main() -> int:
                     )
                     return blk
                 return _fn
-            nt = re.sub(r'(<ParamUnit param_id="3">.*?</ParamUnit>)', _fix_vgm_pid(2), t, flags=re.DOTALL)
+            nt = re.sub(r'(<ParamUnit param_id="3">.*?</ParamUnit>)', _fix_vgm_pid(5), t, flags=re.DOTALL)
             nt = re.sub(r'(<ParamUnit param_id="7">.*?</ParamUnit>)', _fix_vgm_pid(8), nt, flags=re.DOTALL)
             if nt != t:
                 write_text_atomic(vgm, nt)
-    print("[audio_param] set SPK_LO (+2dB) and RCV call gain (+8dB) + SpeechVol RCV dl_gain")
+    print("[audio_param] set SPK_LO (+5dB) and RCV call gain (+8dB) + SpeechVol RCV dl_gain")
 
     for apc_path in (
         sr / "odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml",
@@ -1437,8 +1439,8 @@ def main() -> int:
             _dax_t = _dax_t.replace('<system-gain value ="-8" />', '<system-gain value ="0" />')
             _dax_t = _dax_t.replace('<system-gain value ="-16" />', '<system-gain value ="0" />')
             _dax_t = _dax_t.replace('<system-gain value ="-20" />', '<system-gain value ="0" />')
-            _dax_t = _dax_t.replace('<calibration-boost value="0" />', '<calibration-boost value="32" />')
-            _dax_t = _dax_t.replace('<calibration-boost value="144" />', '<calibration-boost value="32" />')
+            _dax_t = _dax_t.replace('<calibration-boost value="0" />', '<calibration-boost value="48" />')
+            _dax_t = _dax_t.replace('<calibration-boost value="144" />', '<calibration-boost value="48" />')
             write_text_atomic(dax_dst, _dax_t)
         ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/dolby(/.*)? u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/dolby(/.*)?")
         ensure_config_line(vfs, "vendor/etc/dolby 0 0 0755", "vendor/etc/dolby")
@@ -1456,8 +1458,8 @@ def main() -> int:
         _o_dax_t = _o_dax_t.replace('<system-gain value ="-8" />', '<system-gain value ="0" />')
         _o_dax_t = _o_dax_t.replace('<system-gain value ="-16" />', '<system-gain value ="0" />')
         _o_dax_t = _o_dax_t.replace('<system-gain value ="-20" />', '<system-gain value ="0" />')
-        _o_dax_t = _o_dax_t.replace('<calibration-boost value="0" />', '<calibration-boost value="32" />')
-        _o_dax_t = _o_dax_t.replace('<calibration-boost value="144" />', '<calibration-boost value="32" />')
+        _o_dax_t = _o_dax_t.replace('<calibration-boost value="0" />', '<calibration-boost value="48" />')
+        _o_dax_t = _o_dax_t.replace('<calibration-boost value="144" />', '<calibration-boost value="48" />')
         write_text_atomic(o_dax_dir / "dax-default.xml", _o_dax_t)
         ensure_config_line(ofc, r"/odm/etc/vconfig/audio/dolby(/.*)? u:object_r:vendor_configs_file:s0", r"/odm/etc/vconfig/audio/dolby(/.*)?")
         ensure_config_line(ofs, "odm/etc/vconfig/audio/dolby 0 0 0755", "odm/etc/vconfig/audio/dolby")
