@@ -1383,11 +1383,11 @@ def main() -> int:
             _dax_t = read_text(dax_dst)
             _dax_t = _dax_t.replace('<volume-leveler-enable value="true" />', '<volume-leveler-enable value="false" />')
             _dax_t = _dax_t.replace('<bass-enhancer-enable value="false" />', '<bass-enhancer-enable value="true" />')
-            _dax_t = _dax_t.replace('<bass-enhancer-boost value="192" />', '<bass-enhancer-boost value="384" />')
+            _dax_t = _dax_t.replace('<bass-enhancer-boost value="192" />', '<bass-enhancer-boost value="288" />')
             _dax_t = _dax_t.replace('<system-gain value ="-8" />', '<system-gain value ="0" />')
             _dax_t = _dax_t.replace('<system-gain value ="-16" />', '<system-gain value ="0" />')
             _dax_t = _dax_t.replace('<system-gain value ="-20" />', '<system-gain value ="0" />')
-            _dax_t = _dax_t.replace('<calibration-boost value="0" />', '<calibration-boost value="144" />')
+            _dax_t = _dax_t.replace('<calibration-boost value="0" />', '<calibration-boost value="64" />')
             write_text_atomic(dax_dst, _dax_t)
         ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/dolby(/.*)? u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/dolby(/.*)?")
         ensure_config_line(vfs, "vendor/etc/dolby 0 0 0755", "vendor/etc/dolby")
@@ -2035,6 +2035,10 @@ def main() -> int:
         "system/system/priv-app/EsimKeyString",
         "system/system/priv-app/EuiccGoogle",
         "system/system/priv-app/EuiccService",
+        "system/system/priv-app/KnoxGuard",
+        "system/system/priv-app/DigitalKey",
+        "system/system/priv-app/SKMSAgent",
+        "system/system/priv-app/HdmApk",
         "system/system/etc/permissions/privapp-permissions-com.samsung.euicc.xml",
         "system/system/etc/permissions/privapp-permissions-com.samsung.euicc.mep.xml",
         "system/system/etc/permissions/privapp-permissions-com.samsung.android.app.esimkeystring.xml",
