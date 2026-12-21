@@ -1368,9 +1368,14 @@ def main() -> int:
     ):
         if apc_path.is_file():
             apc_t = read_text(apc_path)
-            apc_n = apc_t.replace(
-                'sources="primary output,deep_buffer,fast,voip_rx,Voice Call In"',
-                'sources="primary output,fast,voip_rx,Voice Call In"',
+            apc_n = re.sub(
+                r'(<route\b[^>]*\bsink="Speaker"[^>]*\bsources=")([^"]+)(")',
+                lambda m: m.group(1)
+                + ",".join(
+                    s for s in m.group(2).split(",") if s not in ("deep_buffer", "fast")
+                )
+                + m.group(3),
+                apc_t,
             )
             if apc_n != apc_t:
                 write_text_atomic(apc_path, apc_n)
