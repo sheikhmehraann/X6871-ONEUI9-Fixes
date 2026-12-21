@@ -1268,12 +1268,70 @@ def main() -> int:
             '            <kctl name="Ext_Speaker_Amp Switch" value="0" />\n'
             '            <kctl name="FSM_Amp_Switch" value="0" />\n'
             '        </path>',
+        ).replace(
+            '<path name="receiver_output" value="turnon">\n'
+            '            <kctl name="DAC In Mux" value="Normal Path" />\n'
+            '            <kctl name="RCV Mux" value="Playback_R_DAC" />\n'
+            '        </path>',
+            '<path name="receiver_output" value="turnon">\n'
+            '            <kctl name="DAC In Mux" value="Normal Path" />\n'
+            '            <kctl name="RCV Mux" value="Playback_R_DAC" />\n'
+            '            <kctl name="Ext_Speaker_Amp Switch" value="1" />\n'
+            '            <kctl name="FSM_Amp_Switch" value="1" />\n'
+            '        </path>',
+        ).replace(
+            '<path name="receiver_output" value="turnoff">\n'
+            '            <kctl name="RCV Mux" value="Open" />\n'
+            '        </path>',
+            '<path name="receiver_output" value="turnoff">\n'
+            '            <kctl name="RCV Mux" value="Open" />\n'
+            '            <kctl name="Ext_Speaker_Amp Switch" value="0" />\n'
+            '            <kctl name="FSM_Amp_Switch" value="0" />\n'
+            '        </path>',
         )
         if ad_new != ad_txt:
             write_text_atomic(odm_adev, ad_new)
         if ven_adev.is_file():
             copy_unlink(odm_adev, ven_adev, 0o644)
-        print("[audio_device.xml] enabled Ext_Speaker_Amp + FSM_Amp in dual_speaker_output/speaker_output")
+        print("[audio_device.xml] enabled Ext_Speaker_Amp + FSM_Amp in dual_speaker_output/speaker_output/receiver_output")
+
+    # Boost MTK speaker + call analog/digital gain tables for X6871 FS1599N dual PA + earpiece PA
+    for ap_dir in (sr / "odm/etc/vconfig/audio/audio_param", sr / "vendor/etc/audio_param"):
+        if not ap_dir.is_dir():
+            continue
+        pva = ap_dir / "PlaybackVolAna_AudioParam.xml"
+        if pva.is_file():
+            t = read_text(pva)
+            nt = t.replace('<Param name="speaker_pga" value="10"/>', '<Param name="speaker_pga" value="0"/>')
+            if nt != t:
+                write_text_atomic(pva, nt)
+        sv = ap_dir / "SpeechVol_AudioParam.xml"
+        if sv.is_file():
+            t = read_text(sv)
+            nt = (
+                t.replace("40,37,34,31,28,25,22,19,16,14,12,10,7,4,1", "34,31,28,25,22,19,16,13,10,8,6,4,2,0,0")
+                .replace("39,36,33,30,27,24,21,18,15,13,11,9,6,3,0", "33,30,27,24,21,18,15,12,9,7,5,3,1,0,0")
+                .replace("39,36,33,30,27,24,21,18,16,14,11,9,7,4,1", "33,30,27,24,21,18,15,12,10,8,5,3,1,0,0")
+            )
+            if nt != t:
+                write_text_atomic(sv, nt)
+        vgm = ap_dir / "VolumeGainMap_AudioParam.xml"
+        if vgm.is_file():
+            t = read_text(vgm)
+            nt = re.sub(
+                r'(<ParamUnit param_id="3">.*?</ParamUnit>)',
+                lambda m: m.group(1)
+                .replace(
+                    "-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1",
+                    "8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8",
+                )
+                .replace("-1.000000,-2.000000,-3.000000", "8.000000,7.000000,6.000000"),
+                t,
+                flags=re.DOTALL,
+            )
+            if nt != t:
+                write_text_atomic(vgm, nt)
+    print("[audio_param] boosted SPK_LO analog gain (+8dB) and reduced SpeechVol dl_gain attenuation (-6dB)")
 
     for apc in sorted((sr / "vendor/etc").glob("audio_policy_configuration*.xml")):
         apc_txt = read_text(apc)
@@ -1298,7 +1356,7 @@ def main() -> int:
             _dax_t = _dax_t.replace('<system-gain value ="-8" />', '<system-gain value ="0" />')
             _dax_t = _dax_t.replace('<system-gain value ="-16" />', '<system-gain value ="0" />')
             _dax_t = _dax_t.replace('<system-gain value ="-20" />', '<system-gain value ="0" />')
-            _dax_t = _dax_t.replace('<calibration-boost value="0" />', '<calibration-boost value="48" />')
+            _dax_t = _dax_t.replace('<calibration-boost value="0" />', '<calibration-boost value="144" />')
             write_text_atomic(dax_dst, _dax_t)
         ensure_config_line(vfc, r"/(vendor|system/vendor)/etc/dolby(/.*)? u:object_r:vendor_configs_file:s0", r"/(vendor|system/vendor)/etc/dolby(/.*)?")
         ensure_config_line(vfs, "vendor/etc/dolby 0 0 0755", "vendor/etc/dolby")
