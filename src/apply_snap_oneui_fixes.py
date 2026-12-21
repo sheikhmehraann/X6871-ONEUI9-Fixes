@@ -2219,6 +2219,12 @@ def main() -> int:
         "system/system/priv-app/DigitalKey",
         "system/system/priv-app/SKMSAgent",
         "system/system/priv-app/HdmApk",
+        "system/system/priv-app/FotaAgent",
+        "system/system/priv-app/SOAgent77",
+        "system/system/etc/permissions/privapp-permissions-com.sec.android.soagent.xml",
+        "system/system/etc/permissions/privapp-permissions-com.wssyncmldm.xml",
+        "system/system/etc/sysconfig/preinstalled-packages-com.sec.android.soagent.xml",
+        "system/system/etc/sysconfig/preinstalled-packages-com.wssyncmldm.xml",
         "system/system/etc/permissions/privapp-permissions-com.samsung.euicc.xml",
         "system/system/etc/permissions/privapp-permissions-com.samsung.euicc.mep.xml",
         "system/system/etc/permissions/privapp-permissions-com.samsung.android.app.esimkeystring.xml",
@@ -2520,9 +2526,43 @@ def main() -> int:
         aspa_p = pr / "system/system/etc/sysconfig/allowed-system-preload-apps.xml"
         if aspa_p.is_file():
             aspa_txt = read_text(aspa_p)
+            aspa_txt = aspa_txt.replace('    <allowed-system-preload package="com.wssyncmldm"/>\n', "")
+            aspa_txt = aspa_txt.replace('    <allowed-system-preload package="com.sec.android.soagent"/>\n', "")
             if "com.mediatek.ims" not in aspa_txt and "</config>" in aspa_txt:
                 aspa_txt = aspa_txt.replace("</config>", '    <allowed-system-preload package="com.mediatek.ims"/>\n</config>')
-                write_text_atomic(aspa_p, aspa_txt)
+            write_text_atomic(aspa_p, aspa_txt)
+
+        # Patch telephony-common.jar ImsPreference.isSmsOverIpSupported() -> true so SmsDomainSelector
+        # routes SMS over IMS (MtkImsSmsImpl) on NR_SA/LTE instead of failing on CS.
+        tc_jar = pr / "system/system/framework/telephony-common.jar"
+        if tc_jar.is_file():
+            import hashlib as _hl_tc, io as _io_tc, zipfile as _zf_tc, zlib as _zl_tc
+            _tc_target = bytes.fromhex("5500de0b0f00")
+            _tc_repl = bytes.fromhex("12100f000000")
+            _tc_buf = _io_tc.BytesIO()
+            _tc_patched = False
+            with _zf_tc.ZipFile(tc_jar, "r") as zin, _zf_tc.ZipFile(_tc_buf, "w") as zout:
+                for info in zin.infolist():
+                    data = zin.read(info.filename)
+                    if info.filename == "classes.dex":
+                        _off = 0x13F384
+                        if bytes(data[_off : _off + len(_tc_target)]) == _tc_target:
+                            d = bytearray(data)
+                            d[_off : _off + len(_tc_target)] = _tc_repl
+                            d[12:32] = _hl_tc.sha1(d[32:]).digest()
+                            struct.pack_into("<I", d, 8, _zl_tc.adler32(d[12:]) & 0xFFFFFFFF)
+                            data = bytes(d)
+                            _tc_patched = True
+                    ni = _zf_tc.ZipInfo(info.filename, info.date_time)
+                    ni.compress_type = info.compress_type
+                    ni.external_attr = info.external_attr
+                    zout.writestr(ni, data)
+            if _tc_patched:
+                _tc_tmp = tc_jar.with_name("telephony-common.jar.tmp_ephs")
+                _tc_tmp.write_bytes(_tc_buf.getvalue())
+                os.replace(_tc_tmp, tc_jar)
+                os.chmod(tc_jar, 0o644)
+                print("[sms] patched telephony-common.jar ImsPreference.isSmsOverIpSupported -> true")
         seapp_p = pr / "system/system/etc/selinux/plat_seapp_contexts"
         if seapp_p.is_file():
             ensure_config_line(seapp_p, "user=_app isPrivApp=true name=com.mediatek.ims domain=radio type=radio_data_file", "user=_app isPrivApp=true name=com.mediatek.ims")
