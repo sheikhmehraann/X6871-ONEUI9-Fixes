@@ -269,6 +269,8 @@ def main() -> int:
     out_bp = []
     seen_adb = set()
     for line in bp_lines:
+        if line.startswith("ro.bluetooth.library_name="):
+            continue
         replaced = False
         for k, v in repls.items():
             if line.startswith(k):
@@ -796,8 +798,8 @@ def main() -> int:
             "    restart x6871_fod_overlay\n\n"
             "on property:sys.boot_completed=1\n"
             "    write /proc/sys/vm/swappiness 20\n"
-            "    stop imsd\n"
-            "    exec - root -- /system/bin/sh -c 'pm disable-user --user 0 com.sec.imsservice >/dev/null 2>&1; chcon -R u:object_r:radio_data_file:s0 /data/efs/sec_efs/sim_profile.db* 2>/dev/null || true'\n",
+            "    write /sys/kernel/tracing/tracing_on 0\n"
+            "    exec - root -- /system/bin/sh -c 'chcon -R u:object_r:radio_data_file:s0 /data/efs/sec_efs/sim_profile.db* 2>/dev/null || true'\n",
         )
         os.chmod(fod_rc, 0o644)
         pfc = pr / "system/system/etc/selinux/plat_file_contexts"
@@ -1470,6 +1472,19 @@ def main() -> int:
         ensure_config_line(ofc, r"/odm/etc/audio_policy_configuration_a2dp_offload_disabled\.xml u:object_r:vendor_configs_file:s0", r"/odm/etc/audio_policy_configuration_a2dp_offload_disabled\.xml")
         ensure_config_line(ofs, "odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml 0 0 0644", "odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml")
         print("[audio] installed patched audio_policy_configuration_a2dp_offload_disabled.xml in odm/etc")
+
+    audio_core_so = sr / "vendor/lib64/android.hardware.audio.core-impl-mediatek.so"
+    if audio_core_so.is_file():
+        _ac_bytes = bytearray(audio_core_so.read_bytes())
+        _bt_old = bytes.fromhex("0d000014e82380b9880200f9e88340b9")
+        _bt_new = bytes.fromhex("0d00001408c48952880200f9e88340b9")
+        if _ac_bytes.count(_bt_old) == 1:
+            _ac_idx = _ac_bytes.index(_bt_old)
+            _ac_bytes[_ac_idx : _ac_idx + len(_bt_old)] = _bt_new
+            audio_core_so.write_bytes(_ac_bytes)
+            print("[audio] patched android.hardware.audio.core-impl-mediatek.so getPreferredDataIntervalUs -> 20000us (1024 frames / 4096B for BT A2DP)")
+        elif _ac_bytes.count(_bt_new) == 1:
+            print("[audio] android.hardware.audio.core-impl-mediatek.so getPreferredDataIntervalUs already patched (20000us)")
 
     dax_bin_src = pvr / "firmware/dax_param.bin"
     if dax_bin_src.is_file():
