@@ -829,6 +829,9 @@ def main() -> int:
         write_text_atomic(
             postboot_sh,
             "#!/system/bin/sh\n"
+            "mkdir -p /data/DownFilters/Lib /data/DownFilters/Lib64 /data/DownFilters/Res /data/DownFilters/Tex /data/DownFilters/MyFilter\n"
+            "chown -R system:system /data/DownFilters 2>/dev/null || true\n"
+            "chmod -R 0775 /data/DownFilters 2>/dev/null || true\n"
             "chcon -R u:object_r:radio_data_file:s0 /data/efs/sec_efs/sim_profile.db* 2>/dev/null || true\n"
             "chcon -R u:object_r:system_app_data_file:s0 /data/overlays /data/DownFilters 2>/dev/null || true\n"
             "pm enable com.sec.imsservice >/dev/null 2>&1 || true\n"
