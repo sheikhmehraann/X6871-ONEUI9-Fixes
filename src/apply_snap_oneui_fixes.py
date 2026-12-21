@@ -1333,6 +1333,16 @@ def main() -> int:
                 write_text_atomic(vgm, nt)
     print("[audio_param] boosted SPK_LO analog gain (+8dB) and reduced SpeechVol dl_gain attenuation (-6dB)")
 
+    stage_cfg = sr / "system/system/etc/stage_policy.conf"
+    if stage_cfg.is_file():
+        st_txt = read_text(stage_cfg)
+        st_new = re.sub(r"STAGE_EFFECT_SOUNDBOOSTER(?:_EQ)?(?::lazy)?\|?", "", st_txt)
+        st_new = re.sub(r"\|([ \t]*$)", r"\1", st_new, flags=re.MULTILINE)
+        st_new = re.sub(r"^([ \t]*(?:postfx|integ-pre|integ-post))[ \t]*$", r"\1 STAGE_EFFECT_NONE", st_new, flags=re.MULTILINE)
+        if st_new != st_txt:
+            write_text_atomic(stage_cfg, st_new)
+            print("[stage_policy.conf] bypassed SoundBoosterPlus/SoundBoosterEQ on media outputs")
+
     for apc in sorted((sr / "vendor/etc").glob("audio_policy_configuration*.xml")):
         apc_txt = read_text(apc)
         apc_new = (
