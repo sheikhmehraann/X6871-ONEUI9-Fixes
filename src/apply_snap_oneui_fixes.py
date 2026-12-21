@@ -1880,7 +1880,6 @@ def main() -> int:
                 "    chown radio system /data/efs/imei/mps_code.dat\n"
                 "    chmod 0664 /data/efs/imei/mps_code.dat\n"
                 "    restorecon_recursive /data/efs\n"
-                "    mount none /data/efs /efs bind\n"
                 "    omc_update\n"
                 "    exec_start scs\n",
             ).replace(
@@ -1889,7 +1888,19 @@ def main() -> int:
             )
             if scs_new != scs_txt:
                 write_text_atomic(scs_rc, scs_new)
-                print("[scs.rc] moved omc_update + scs after /data/efs bind-mount & INS seed in post-fs-data")
+                print("[scs.rc] moved omc_update + scs after /data/efs INS seed in post-fs-data")
+        efs_imei_dir = pr / "system/efs/imei"
+        efs_imei_dir.mkdir(parents=True, exist_ok=True)
+        write_text_atomic(efs_imei_dir / "mps_code.dat", "INS")
+        os.chmod(efs_imei_dir / "mps_code.dat", 0o664)
+        if pfc.is_file():
+            ensure_config_line(pfc, r"/efs(/.*)? u:object_r:efs_file:s0", r"/efs(/.*)?")
+        if sfc.is_file():
+            ensure_config_line(sfc, r"/system/efs(/.*)? u:object_r:efs_file:s0", r"/system/efs(/.*)?")
+        if sfs.is_file():
+            ensure_config_line(sfs, "system/efs 0 0 0755", "system/efs ")
+            ensure_config_line(sfs, "system/efs/imei 1001 1000 0775", "system/efs/imei ")
+            ensure_config_line(sfs, "system/efs/imei/mps_code.dat 1001 1000 0664", "system/efs/imei/mps_code.dat")
         if pfc.is_file():
             ensure_config_line(pfc, r"/optics(/.*)? u:object_r:system_file:s0", r"/optics(/.*)?")
             ensure_config_line(pfc, r"/prism(/.*)? u:object_r:system_file:s0", r"/prism(/.*)?")
@@ -2203,9 +2214,7 @@ def main() -> int:
             aspa_txt = read_text(aspa_p)
             if "com.mediatek.ims" not in aspa_txt and "</config>" in aspa_txt:
                 aspa_txt = aspa_txt.replace("</config>", '    <allowed-system-preload package="com.mediatek.ims"/>\n</config>')
-            # Keep com.sec.imsservice out of allowed-system-preload so it doesn't race IMS PDN SETUP_DATA_CALL
-            aspa_txt = aspa_txt.replace('    <allowed-system-preload package="com.sec.imsservice"/>\n', "")
-            write_text_atomic(aspa_p, aspa_txt)
+                write_text_atomic(aspa_p, aspa_txt)
         seapp_p = pr / "system/system/etc/selinux/plat_seapp_contexts"
         if seapp_p.is_file():
             ensure_config_line(seapp_p, "user=_app isPrivApp=true name=com.mediatek.ims domain=radio type=radio_data_file", "user=_app isPrivApp=true name=com.mediatek.ims")
