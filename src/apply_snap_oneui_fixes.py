@@ -854,9 +854,12 @@ def main() -> int:
                 # Patch KnoxGuardSeService + KnoxGuard30Service lock/TA methods so missing
                 # Samsung KG 3.0 AIDL/TA never triggers error 8135 device lock on Setup Wizard.
                 kg_patches = [
+                    (0xc18788,  b"\x08\x01\x23\x00",                 b"\x12\x00\x0f\x00"),
+                    (0xc194f0,  b"\x6e\x20\xe0\x45\x54\x00",         b"\x12\x00\x0f\x00\x00\x00"),
                     (0x123a7ac, b"\x62\x00\x40\x8c",                 b"\x0e\x00\x00\x00"),
                     (0x123af48, b"\x1b\x00\x32\x7f\x02\x00",         b"\x0e\x00\x00\x00\x00\x00"),
                     (0x123b1bc, b"\x62\x00\x49\x8c",                 b"\x0e\x00\x00\x00"),
+                    (0x123b228, b"\x62\x00\x49\x8c",                 b"\x0e\x00\x00\x00"),
                     (0x123a828, b"\x71\x00\xd9\xd3\x00\x00",         b"\x0e\x00\x00\x00\x00\x00"),
                     (0x12dea94, b"\x62\x01\x40\x8c",                 b"\x12\x00\x0f\x00"),
                     (0x12394f8, b"\x62\x00\x40\x8c",                 b"\x12\x00\x0f\x00"),
@@ -865,6 +868,7 @@ def main() -> int:
                     (0x123f258, b"\x1a\x00\xb2\xd4",                 b"\x12\x00\x0f\x00"),
                     (0x123f830, b"\x1a\x00\xb2\xd4",                 b"\x12\x00\x0f\x00"),
                     (0x124151c, b"\x1a\x00\xb2\xd4",                 b"\x0e\x00\x00\x00"),
+                    (0x1241540, b"\x1a\x00\xb2\xd4",                 b"\x0e\x00\x00\x00"),
                     (0x12410d0, b"\x1a\x01\xb2\xd4",                 b"\x0e\x00\x00\x00"),
                     (0x123f638, b"\x62\x01\xf3\x8c",                 b"\x12\x00\x0f\x00"),
                     (0x123f7c4, b"\x62\x00\xf3\x8c",                 b"\x12\x00\x0f\x00"),
