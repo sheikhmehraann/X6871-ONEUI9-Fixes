@@ -1600,6 +1600,25 @@ def main() -> int:
             if optics_dst.exists():
                 shutil.rmtree(optics_dst)
             shutil.copytree(optics_src, optics_dst, symlinks=True)
+            _opt_ccf_cnt = 0
+            for _ccf2 in optics_dst.glob("configs/carriers/single/*/conf/system/customer_carrier_feature.json"):
+                try:
+                    _obj2 = _dec_ccf(_ccf2.read_bytes())
+                    _obj2.setdefault("default", {}).setdefault("feature", {})
+                    _add_5g_feat(_obj2["default"]["feature"])
+                    for _ce2 in _obj2.get("customer", []):
+                        _add_5g_feat(_ce2.setdefault("feature", {}))
+                    for _se2 in _obj2.get("specific", []):
+                        _add_5g_feat(_se2.setdefault("feature", {}))
+                    _tmp_c2 = _ccf2.with_name(_ccf2.name + ".tmp_ephs")
+                    _tmp_c2.write_bytes(_enc_ccf(_obj2))
+                    os.replace(_tmp_c2, _ccf2)
+                    os.chmod(_ccf2, 0o644)
+                    _opt_ccf_cnt += 1
+                except Exception as _oexc2:
+                    print(f"[optics] warn: {_ccf2}: {_oexc2}")
+            if _opt_ccf_cnt:
+                print(f"[optics] injected ADD_5GONLY into {_opt_ccf_cnt} copied regional customer_carrier_feature.json files")
             for _csc_f in optics_dst.glob("configs/carriers/single/*/conf/system/cscfeature.xml"):
                 try:
                     _raw_cf = _csc_f.read_bytes()
