@@ -798,6 +798,7 @@ def main() -> int:
             "on property:init.svc.surfaceflinger=restarting\n"
             "    restart x6871_fod_overlay\n\n"
             "on property:sys.boot_completed=1\n"
+            "    setprop knox.kg.state Completed\n"
             "    write /proc/sys/vm/swappiness 20\n"
             "    write /proc/sys/vm/page-cluster 0\n"
             "    write /proc/sys/vm/vfs_cache_pressure 50\n"
@@ -2249,6 +2250,7 @@ def main() -> int:
             ("ro.build.version.release_or_codename=17", "ro.build.version.release_or_codename="),
             ("ro.build.version.base_os=samsung/m3qxxx/m3q:17/CP2A.260605.016/S948BXXU5BZJA_OXM5BZJA:user/release-keys", "ro.build.version.base_os="),
             ("ro.odm.tr_nfc.feature.support=1", "ro.odm.tr_nfc.feature.support="),
+            ("ro.bootloader=S948BXXS7BZL3", "ro.bootloader="),
             (f"ro.build.fingerprint={sam_fp}", "ro.build.fingerprint="),
             ("ro.product.system_dlkm.brand=samsung", "ro.product.system_dlkm.brand="),
             ("ro.product.system_dlkm.manufacturer=samsung", "ro.product.system_dlkm.manufacturer="),
@@ -2268,12 +2270,28 @@ def main() -> int:
             ("ro.product.vendor_dlkm.name=m3qxxx", "ro.product.vendor_dlkm.name="),
             ("ro.product.vendor_dlkm.model=SM-S948B", "ro.product.vendor_dlkm.model="),
             (f"ro.vendor_dlkm.build.fingerprint={sam_fp}", "ro.vendor_dlkm.build.fingerprint="),
+            ("ro.vendor_dlkm.build.id=CP2A.260605.016", "ro.vendor_dlkm.build.id="),
+            ("ro.vendor_dlkm.build.version.incremental=S948BXXS7BZL3", "ro.vendor_dlkm.build.version.incremental="),
+            ("ro.vendor_dlkm.build.date=Thu Dec  3 11:20:13 KST 2026", "ro.vendor_dlkm.build.date="),
+            ("ro.vendor_dlkm.build.date.utc=1796264413", "ro.vendor_dlkm.build.date.utc="),
+            ("ro.vendor_dlkm.build.version.release=17", "ro.vendor_dlkm.build.version.release="),
+            ("ro.vendor_dlkm.build.version.release_or_codename=17", "ro.vendor_dlkm.build.version.release_or_codename="),
+            ("ro.vendor_dlkm.build.version.sdk=37", "ro.vendor_dlkm.build.version.sdk="),
+            ("ro.vendor_dlkm.build.version.sdk_full=37.0", "ro.vendor_dlkm.build.version.sdk_full="),
             ("ro.product.odm_dlkm.brand=samsung", "ro.product.odm_dlkm.brand="),
             ("ro.product.odm_dlkm.manufacturer=samsung", "ro.product.odm_dlkm.manufacturer="),
             ("ro.product.odm_dlkm.device=m3q", "ro.product.odm_dlkm.device="),
             ("ro.product.odm_dlkm.name=m3qxxx", "ro.product.odm_dlkm.name="),
             ("ro.product.odm_dlkm.model=SM-S948B", "ro.product.odm_dlkm.model="),
             (f"ro.odm_dlkm.build.fingerprint={sam_fp}", "ro.odm_dlkm.build.fingerprint="),
+            ("ro.odm_dlkm.build.id=CP2A.260605.016", "ro.odm_dlkm.build.id="),
+            ("ro.odm_dlkm.build.version.incremental=S948BXXS7BZL3", "ro.odm_dlkm.build.version.incremental="),
+            ("ro.odm_dlkm.build.date=Thu Dec  3 11:20:13 KST 2026", "ro.odm_dlkm.build.date="),
+            ("ro.odm_dlkm.build.date.utc=1796264413", "ro.odm_dlkm.build.date.utc="),
+            ("ro.odm_dlkm.build.version.release=17", "ro.odm_dlkm.build.version.release="),
+            ("ro.odm_dlkm.build.version.release_or_codename=17", "ro.odm_dlkm.build.version.release_or_codename="),
+            ("ro.odm_dlkm.build.version.sdk=37", "ro.odm_dlkm.build.version.sdk="),
+            ("ro.odm_dlkm.build.version.sdk_full=37.0", "ro.odm_dlkm.build.version.sdk_full="),
         ):
             ensure_config_line(odm_bp, line, prefix)
     fstab_p = sr / "vendor/etc/fstab.mt6895"
