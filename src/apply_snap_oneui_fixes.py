@@ -202,6 +202,8 @@ def _patch_ims_apk(ims_bytes: bytes) -> bytes:
         (0x2AC3C6, "7130d22f2403", "000000000000"),
         (0x31B0D4, "7130d22f0201", "000000000000"),
         (0x2AC3A4, "6e20786b5000", "000000000000"),
+        (0x2DF7DC, "1a00b9bf", "12000f00"),
+        (0x2DFCFC, "1a008141", "0e000000"),
     ]
     buf = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(ims_bytes), "r") as zin, zipfile.ZipFile(buf, "w") as zout:
@@ -1727,9 +1729,11 @@ def main() -> int:
         ensure_config_line(sys_bp, "ro.ril.def_network_after_check_tdscdma=26", "ro.ril.def_network_after_check_tdscdma=")
         ensure_config_line(sys_bp, "persist.sys.nw_path=/system/etc/carrier", "persist.sys.nw_path=")
         ensure_config_line(sys_bp, "mdc.system.nw_path=/system/etc/carrier", "mdc.system.nw_path=")
-        ensure_config_line(sys_bp, "persist.sys.matched_code=UKN", "persist.sys.matched_code=")
-        ensure_config_line(sys_bp, "mdc.matched_code=UKN", "mdc.matched_code=")
-        ensure_config_line(sys_bp, "mdc.matched_code2=UKN", "mdc.matched_code2=")
+        ensure_config_line(sys_bp, "persist.sys.matched_code=INS", "persist.sys.matched_code=")
+        ensure_config_line(sys_bp, "persist.sys.matched_code2=INS", "persist.sys.matched_code2=")
+        ensure_config_line(sys_bp, "persist.ril.matched_code=INS", "persist.ril.matched_code=")
+        ensure_config_line(sys_bp, "mdc.matched_code=INS", "mdc.matched_code=")
+        ensure_config_line(sys_bp, "mdc.matched_code2=INS", "mdc.matched_code2=")
         ensure_config_line(sys_bp, "ro.surface_flinger.use_color_management=true", "ro.surface_flinger.use_color_management=")
         ensure_config_line(sys_bp, "ro.surface_flinger.has_wide_color_display=true", "ro.surface_flinger.has_wide_color_display=")
         ensure_config_line(sys_bp, "ro.multisim.simslotcount=2", "ro.multisim.simslotcount=")
