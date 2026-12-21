@@ -1322,19 +1322,19 @@ def main() -> int:
                 blk = m.group(1)
                 blk = re.sub(
                     r'(<Param name="dl_analog_gain" value=")[^"]+("/>)',
-                    lambda x: x.group(1) + ",".join(["8"] * 41) + x.group(2),
+                    lambda x: x.group(1) + ",".join(["4"] * 41) + x.group(2),
                     blk,
                 )
                 blk = re.sub(
                     r'(<Param name="dl_total_gain" value=")[^"]+("/>)',
-                    lambda x: x.group(1) + ",".join(f"{8 - i}.000000" for i in range(41)) + x.group(2),
+                    lambda x: x.group(1) + ",".join(f"{4 - i}.000000" for i in range(41)) + x.group(2),
                     blk,
                 )
                 return blk
             nt = re.sub(r'(<ParamUnit param_id="3">.*?</ParamUnit>)', _fix_vgm_pid3, t, flags=re.DOTALL)
             if nt != t:
                 write_text_atomic(vgm, nt)
-    print("[audio_param] boosted SPK_LO analog gain (+8dB) and reduced SpeechVol dl_gain attenuation (-6dB)")
+    print("[audio_param] set SPK_LO analog gain (+4dB, no crackle) and reduced SpeechVol dl_gain attenuation (-6dB)")
 
     for apc_path in (
         sr / "odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml",
@@ -1653,7 +1653,7 @@ def main() -> int:
         "    echo change > /sys/class/power_supply/battery/uevent 2>/dev/null\n"
         "  fi\n"
         "  prev_chg=\"$chg\"\n"
-        "  sleep 1\n"
+        "  sleep 3\n"
         "done\n"
     ))
     os.chmod(db_sh, 0o755)
@@ -2497,6 +2497,35 @@ def main() -> int:
             os.replace(fwo_tmp, fwo_apk)
             os.chmod(fwo_apk, 0o644)
             print("[vendor/overlay] patched FrameworkResOverlay.apk battery.capacity 1000 -> 5000 mAh")
+
+    # Build and install X6871OneUI9PowerOverlay.apk into system_ext/overlay to override
+    # m3qxxx's 0..1275 / 2600-nit brightness tables with X6871's 10..255 / 5..550-nit curves.
+    fwk_apk = pr / "system/system/framework/framework-res.apk"
+    pwr_xml = Path(__file__).resolve().parent / "power_profile.xml"
+    pwr_script = Path(__file__).resolve().parent / "build_power_overlay.py"
+    if fwk_apk.is_file() and pwr_xml.is_file() and pwr_script.is_file():
+        pwr_ovl = pr / "system_ext/overlay/X6871OneUI9PowerOverlay.apk"
+        pwr_ovl.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [sys.executable, str(pwr_script), str(fwk_apk), str(pwr_xml), str(pwr_ovl)],
+            check=True,
+        )
+        os.chmod(pwr_ovl, 0o644)
+        se_fc = pr / "config/system_ext_file_contexts"
+        se_fs = pr / "config/system_ext_fs_config"
+        if se_fc.is_file():
+            ensure_config_line(
+                se_fc,
+                r"/system_ext/overlay/X6871OneUI9PowerOverlay\.apk u:object_r:system_file:s0",
+                r"/system_ext/overlay/X6871OneUI9PowerOverlay\.apk",
+            )
+        if se_fs.is_file():
+            ensure_config_line(
+                se_fs,
+                "system_ext/overlay/X6871OneUI9PowerOverlay.apk 0 0 0644",
+                "system_ext/overlay/X6871OneUI9PowerOverlay.apk",
+            )
+        print("[display] built + installed system_ext/overlay/X6871OneUI9PowerOverlay.apk")
 
     print("APPLY_SNAP_DONE")
     return 0
