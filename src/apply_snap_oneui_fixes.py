@@ -1025,13 +1025,14 @@ def main() -> int:
             return False
         txt = read_text(xml_path)
         new_txt = txt
+        dap_effect_tag = '<effect name="dap" library="dap" uuid="6ab06da4-c516-4611-8166-452799218539" type="46d279d9-9be7-453d-9d7c-ef937f675587"/>'
         if 'name="dap"' not in new_txt:
             new_txt = new_txt.replace(
                 "<!-- DOLBY ADD LIBRARY: don't remove it -->",
                 '<library name="dap" path="libswdapaidl.so"/>',
             ).replace(
                 "<!-- DOLBY ADD UUID: don't remove it -->",
-                '<effect name="dap" library="dap" uuid="6ab06da4-c516-4611-8166-452799218539"/>',
+                dap_effect_tag,
             )
             if 'name="dap"' not in new_txt:
                 new_txt = new_txt.replace(
@@ -1040,9 +1041,14 @@ def main() -> int:
                     1,
                 ).replace(
                     "</effects>",
-                    '        <effect name="dap" library="dap" uuid="6ab06da4-c516-4611-8166-452799218539"/>\n    </effects>',
+                    f'        {dap_effect_tag}\n    </effects>',
                     1,
                 )
+        elif '<effect name="dap" library="dap" uuid="6ab06da4-c516-4611-8166-452799218539"/>' in new_txt:
+            new_txt = new_txt.replace(
+                '<effect name="dap" library="dap" uuid="6ab06da4-c516-4611-8166-452799218539"/>',
+                dap_effect_tag,
+            )
         if new_txt != txt:
             write_text_atomic(xml_path, new_txt)
             return True
