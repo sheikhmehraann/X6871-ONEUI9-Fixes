@@ -1318,20 +1318,41 @@ def main() -> int:
         vgm = ap_dir / "VolumeGainMap_AudioParam.xml"
         if vgm.is_file():
             t = read_text(vgm)
-            nt = re.sub(
-                r'(<ParamUnit param_id="3">.*?</ParamUnit>)',
-                lambda m: m.group(1)
-                .replace(
-                    "-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1",
-                    "8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8",
+            def _fix_vgm_pid3(m: re.Match) -> str:
+                blk = m.group(1)
+                blk = re.sub(
+                    r'(<Param name="dl_analog_gain" value=")[^"]+("/>)',
+                    lambda x: x.group(1) + ",".join(["8"] * 41) + x.group(2),
+                    blk,
                 )
-                .replace("-1.000000,-2.000000,-3.000000", "8.000000,7.000000,6.000000"),
-                t,
-                flags=re.DOTALL,
-            )
+                blk = re.sub(
+                    r'(<Param name="dl_total_gain" value=")[^"]+("/>)',
+                    lambda x: x.group(1) + ",".join(f"{8 - i}.000000" for i in range(41)) + x.group(2),
+                    blk,
+                )
+                return blk
+            nt = re.sub(r'(<ParamUnit param_id="3">.*?</ParamUnit>)', _fix_vgm_pid3, t, flags=re.DOTALL)
             if nt != t:
                 write_text_atomic(vgm, nt)
     print("[audio_param] boosted SPK_LO analog gain (+8dB) and reduced SpeechVol dl_gain attenuation (-6dB)")
+
+    for apc_path in (
+        sr / "odm/etc/audio_policy_configuration_a2dp_offload_disabled.xml",
+        sr / "vendor/etc/audio_policy_configuration_a2dp_offload_disabled.xml",
+        work_dir / "audio_policy_configuration_a2dp_offload_disabled.xml",
+    ):
+        if apc_path.is_file():
+            apc_t = read_text(apc_path)
+            apc_n = apc_t.replace(
+                'sources="primary output,deep_buffer,fast,voip_rx,Voice Call In"',
+                'sources="primary output,fast,voip_rx,Voice Call In"',
+            )
+            if apc_n != apc_t:
+                write_text_atomic(apc_path, apc_n)
+                print(f"[{apc_path.name}] routed Speaker media via primary output (no deep_buffer)")
+    vendor_bp_audio = sr / "vendor/build.prop"
+    if vendor_bp_audio.is_file():
+        ensure_config_line(vendor_bp_audio, "audio.deep_buffer.media=false", "audio.deep_buffer.media=")
 
     stage_cfg = sr / "system/system/etc/stage_policy.conf"
     if stage_cfg.is_file():
