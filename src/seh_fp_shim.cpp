@@ -85,6 +85,7 @@ struct InputEvent {
 #define EV_KEY 0x01
 #define EV_ABS 0x03
 #define BTN_TOUCH 0x14a
+#define KEY_GOODIX_FOD 0x00c3
 #define ABS_MT_POSITION_X 0x35
 #define ABS_MT_POSITION_Y 0x36
 #define ABS_MT_TRACKING_ID 0x39
@@ -223,6 +224,14 @@ static void* fod_touch_thread(void* arg) {
             else if (ev.code == ABS_MT_TRACKING_ID) {
                 if (ev.value == -1) finger_down = 0;
                 else finger_down = 1;
+            }
+        } else if (ev.type == EV_KEY && ev.code == KEY_GOODIX_FOD) {
+            if (ev.value != 0) {
+                raw_x = 540;
+                raw_y = 2190;
+                finger_down = 1;
+            } else {
+                finger_down = 0;
             }
         } else if (ev.type == EV_KEY && ev.code == BTN_TOUCH) {
             finger_down = (ev.value != 0);
@@ -462,8 +471,8 @@ int32_t _ZNK4aidl7android8hardware10biometrics11fingerprint14SensorLocation13wri
         if (*loc_x == 0 && *loc_y == 0) {
             *loc_x = 540;
             *loc_y = 2190;
-            *loc_r = 115;
-            __android_log_print(ANDROID_LOG_INFO, kTag, "SensorLocation::writeToParcel: overriding (0,0,0) -> (540,2190,115)");
+            *loc_r = 96;
+            __android_log_print(ANDROID_LOG_INFO, kTag, "SensorLocation::writeToParcel: overriding (0,0,0) -> (540,2190,96)");
         }
     }
     return real_fn ? real_fn(self, parcel) : -1;

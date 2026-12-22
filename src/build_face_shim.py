@@ -51,6 +51,7 @@ void* fdopen(int fd, const char* m) { return 0; }
 int open(const char* p, int f, ...) { return -1; }
 int pipe2(int pfd[2], int flags) { return -1; }
 long write(int fd, const void* b, size_t c) { return -1; }
+long lseek(int fd, long offset, int whence) { return -1; }
 int close(int fd) { return 0; }
 """)
         libdl_so = build_stub(tmp, "libdl.so", """

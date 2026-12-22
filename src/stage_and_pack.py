@@ -249,6 +249,8 @@ def main() -> int:
 
         files = [
             HERE / "apply_snap_oneui_fixes.py",
+            HERE / "build_power_overlay.py",
+            HERE / "power_profile.xml",
             REPO_ROOT / "system/system/etc/cgroups.json",
             REPO_ROOT / "system/system/etc/init/hw/init.usb.configfs.rc",
             REPO_ROOT / "odm/etc/selinux/debug_adb_root.cil",
@@ -279,6 +281,26 @@ def main() -> int:
             if pr.returncode != 0:
                 print(pr.stderr, file=sys.stderr)
                 return pr.returncode
+        only_parts = [p.strip() for p in args.only.split(",") if p.strip()] if args.only else []
+        if not only_parts or "system" in only_parts:
+            tcam_dir = REPO_ROOT.parent / "Stock-X6871-Deep-Dump/02_CAMERA"
+            if (tcam_dir / "TranssionCamera/TranssionCamera.apk").is_file():
+                run(adb + ["shell", "mkdir -p /data/local/tmp/snap_oneui_pack_work/transsion_camera/TranssionCamera /data/local/tmp/snap_oneui_pack_work/transsion_camera/tr_product_lib64"])
+                for src_p, dst_sub in (
+                    (tcam_dir / "TranssionCamera/TranssionCamera.apk", "TranssionCamera/TranssionCamera.apk"),
+                    (tcam_dir / "camadapter.jar", "camadapter.jar"),
+                    (tcam_dir / "batterytempwarnforcamera.jar", "batterytempwarnforcamera.jar"),
+                ):
+                    if src_p.is_file():
+                        pr = run(adb + ["push", str(src_p), f"/data/local/tmp/snap_oneui_pack_work/transsion_camera/{dst_sub}"])
+                        if pr.returncode != 0:
+                            print(pr.stderr, file=sys.stderr)
+                            return pr.returncode
+                for so_p in (tcam_dir / "tr_product_lib64").glob("*.so"):
+                    pr = run(adb + ["push", str(so_p), f"/data/local/tmp/snap_oneui_pack_work/transsion_camera/tr_product_lib64/{so_p.name}"])
+                    if pr.returncode != 0:
+                        print(pr.stderr, file=sys.stderr)
+                        return pr.returncode
 
     sh_local = HERE / "_stage_and_pack.sh"
     try:

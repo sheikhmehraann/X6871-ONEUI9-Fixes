@@ -41,6 +41,10 @@ CONFIG_XML = """<?xml version="1.0" encoding="utf-8"?>
     <bool name="config_automatic_brightness_available">true</bool>
     <bool name="config_dynamic_automatic_brightness_available">false</bool>
     <bool name="config_nightDisplayAvailable">true</bool>
+    <bool name="config_dozeAlwaysOnDisplayAvailable">true</bool>
+    <bool name="config_dozeAlwaysOnEnabled">true</bool>
+    <bool name="config_dozeAfterScreenOff">true</bool>
+    <string name="config_dozeComponent">com.android.systemui/com.android.systemui.doze.DozeService</string>
     <string name="config_displayLightSensorType">android.sensor.light</string>
     <dimen name="config_screenBrightnessSettingMinimumFloat">0.004</dimen>
     <dimen name="config_screenBrightnessSettingMaximumFloat">1.0</dimen>
@@ -54,9 +58,8 @@ CONFIG_XML = """<?xml version="1.0" encoding="utf-8"?>
     <integer name="config_defaultRefreshRate">60</integer>
     <integer-array name="config_availableColorModes">
         <item>0</item>
-        <item>1</item>
-        <item>2</item>
-        <item>3</item>
+        <item>7</item>
+        <item>9</item>
     </integer-array>
     <integer-array name="config_screenBrightnessBacklight">
         <item>1</item>

@@ -811,7 +811,6 @@ def main() -> int:
             "    class late_start\n"
             "    user root\n"
             "    group root\n"
-            "    seclabel u:r:su:s0\n"
             "    disabled\n"
             "    oneshot\n\n"
             "on property:sys.boot_completed=1\n"
@@ -865,9 +864,10 @@ def main() -> int:
             "  sleep 1\n"
             "  i=$((i + 1))\n"
             "done\n"
-            "pm enable com.sec.imsservice >/dev/null 2>&1 || true\n"
-            "pm disable com.sec.imsservice/com.sec.internal.imsphone.SecImsService >/dev/null 2>&1 || true\n"
-            "pm disable com.sec.imsservice/com.sec.internal.ims.imsservice.ImsService >/dev/null 2>&1 || true\n"
+            "pm disable com.sec.imsservice >/dev/null 2>&1 || true\n"
+            "pm disable com.samsung.android.service.aircommand >/dev/null 2>&1 || true\n"
+            "pm disable com.samsung.android.app.factoryaircommandmanager >/dev/null 2>&1 || true\n"
+            "pm disable com.samsung.gpuwatchapp >/dev/null 2>&1 || true\n"
             "ab=$(settings get global adaptive_battery_management_enabled 2>/dev/null)\n"
             "if [ -z \"$ab\" ] || [ \"$ab\" = \"null\" ]; then settings put global adaptive_battery_management_enabled 1; fi\n"
             "r=$(settings get global ram_expand_size_list 2>/dev/null)\n"
@@ -1302,14 +1302,7 @@ def main() -> int:
         )
         print("[vendor_file_contexts] removed /data/log override and added health/hyper/shim labels")
 
-    # 18. Register X6871OneUI9PowerOverlay.apk (5000 mAh power_profile.xml) in product configs
-    p_ov = pr / "product/overlay/X6871OneUI9PowerOverlay.apk"
-    if p_ov.is_file():
-        pfc = pr / "config/product_file_contexts"
-        pfs = pr / "config/product_fs_config"
-        ensure_config_line(pfc, r"/product/overlay/X6871OneUI9PowerOverlay\.apk u:object_r:system_file:s0", r"/product/overlay/X6871OneUI9PowerOverlay\.apk")
-        ensure_config_line(pfs, "product/overlay/X6871OneUI9PowerOverlay.apk 0 0 0644", "product/overlay/X6871OneUI9PowerOverlay.apk")
-        print("[product/overlay] registered X6871OneUI9PowerOverlay.apk (5000 mAh)")
+    # 18. (X6871OneUI9PowerOverlay.apk is built and registered in system_ext/overlay below)
 
     # 19. Dual-speaker + PD_HV (SFC) floating_feature, 48kHz audio_policy, Dolby dax-default, c2.android.hevc limits
     ff = pr / "system/system/etc/floating_feature.xml"
@@ -1519,6 +1512,10 @@ def main() -> int:
             ("persist.vendor.bluetooth.leaudio_mode", "ums"),
             ("persist.vendor.vonr_setting_support", "1"),
             ("persist.vendor.mtk.vonr.force.enable", "1"),
+            ("persist.vendor.mtk_dynamic_ims_switch", "0"),
+            ("persist.vendor.mtk.wfc.enable", "1"),
+            ("persist.vendor.wfc.sys_wfc_support", "1"),
+            ("ro.security.ai.privacy", "false"),
             ("persist.vendor.mtk.vodata.enable", "1"),
             ("ro.vendor.vodata_support", "1"),
             ("ro.vendor.mtk_backlight_hwc_support", "1"),
@@ -1849,7 +1846,7 @@ def main() -> int:
         "  fi\n"
         "  if [ \"$sm\" != \"$prev_sm\" ]; then\n"
         "    if [ \"$sm\" = \"4\" ] || [ \"$sm\" = \"1\" ] || [ \"$sm\" = \"2\" ]; then\n"
-        "      service call color_display 18 i32 2 >/dev/null 2>&1\n"
+        "      service call color_display 18 i32 9 >/dev/null 2>&1\n"
         "    elif [ \"$sm\" = \"3\" ] || [ \"$sm\" = \"0\" ]; then\n"
         "      service call color_display 18 i32 0 >/dev/null 2>&1\n"
         "    fi\n"
@@ -2042,8 +2039,14 @@ def main() -> int:
                 continue
             skip_set_td = False
             rc_lines.append(line)
-        write_text_atomic(ril_rc, "\n".join(rc_lines) + "\n")
-        print("[carrier] prevented init.rilcommon.rc from overwriting ro.ril.def_network_after_check_tdscdma")
+        rc_text = "\n".join(rc_lines) + "\n"
+        if "service DR-daemon /system/bin/ddexe" in rc_text and "service DR-daemon /system/bin/ddexe\n    disabled" not in rc_text:
+            rc_text = rc_text.replace(
+                "service DR-daemon /system/bin/ddexe\n",
+                "service DR-daemon /system/bin/ddexe\n    disabled\n",
+            )
+        write_text_atomic(ril_rc, rc_text)
+        print("[carrier] prevented init.rilcommon.rc from overwriting ro.ril.def_network_after_check_tdscdma + disabled ddexe")
 
     sys_bp = pr / "system/system/build.prop"
     if sys_bp.is_file():
@@ -2061,7 +2064,7 @@ def main() -> int:
         ensure_config_line(sys_bp, "ro.multisim.simslotcount=2", "ro.multisim.simslotcount=")
         ensure_config_line(sys_bp, "persist.dbg.volte_avail_ovr=1", "persist.dbg.volte_avail_ovr=")
         ensure_config_line(sys_bp, "ro.omc.changetype=NONE", "ro.omc.changetype=")
-        ensure_config_line(sys_bp, "ro.simbased.changetype=OMC", "ro.simbased.changetype=")
+        ensure_config_line(sys_bp, "ro.simbased.changetype=NO_DFLT_CSC,OMC", "ro.simbased.changetype=")
         ensure_config_line(sys_bp, "persist.dbg.vt_avail_ovr=1", "persist.dbg.vt_avail_ovr=")
         ensure_config_line(sys_bp, "persist.dbg.wfc_avail_ovr=1", "persist.dbg.wfc_avail_ovr=")
 
@@ -2182,7 +2185,9 @@ def main() -> int:
             for sub in ("app", "priv-app", "preload", "HWRDB", "sipdb"):
                 (prism_dst / sub).mkdir(exist_ok=True)
             shutil.copytree(prism_etc_src, prism_dst / "etc", symlinks=True)
-            write_text_atomic(prism_dst / "etc/sales_code.dat", "INS\n")
+            sales_dat = prism_dst / "etc/sales_code.dat"
+            if sales_dat.is_file():
+                sales_dat.unlink()
             prism_rc = prism_dst / "etc/init/init.rc"
             if prism_rc.is_file():
                 prc_lines = []
@@ -2192,7 +2197,7 @@ def main() -> int:
                     elif "ro.omc.changetype DATA_RESET_ON,TRUE" in l:
                         prc_lines.append(l.replace("DATA_RESET_ON,TRUE", "NONE"))
                     elif "ro.simbased.changetype NO_DFLT_CSC,OMC" in l:
-                        prc_lines.append(l.replace("NO_DFLT_CSC,OMC", "OMC"))
+                        prc_lines.append(l)
                     else:
                         prc_lines.append(l)
                 write_text_atomic(prism_rc, "\n".join(prc_lines) + "\n")
@@ -2216,7 +2221,6 @@ def main() -> int:
                 "on post-fs-data\n"
                 "    mkdir /data/efs 0775 radio system\n"
                 "    mkdir /data/efs/imei 0775 radio system\n"
-                "    write /data/efs/imei/mps_code.dat INS\n"
                 "    chown radio system /data/efs/imei/mps_code.dat\n"
                 "    chmod 0664 /data/efs/imei/mps_code.dat\n"
                 "    restorecon_recursive /data/efs\n"
@@ -2231,8 +2235,9 @@ def main() -> int:
                 print("[scs.rc] moved omc_update + scs after /data/efs INS seed in post-fs-data")
         efs_imei_dir = pr / "system/efs/imei"
         efs_imei_dir.mkdir(parents=True, exist_ok=True)
-        write_text_atomic(efs_imei_dir / "mps_code.dat", "INS")
-        os.chmod(efs_imei_dir / "mps_code.dat", 0o664)
+        mps_dat = efs_imei_dir / "mps_code.dat"
+        if mps_dat.is_file():
+            mps_dat.unlink()
         if pfc.is_file():
             ensure_config_line(pfc, r"/efs(/.*)? u:object_r:efs_file:s0", r"/efs(/.*)?")
         if sfc.is_file():
@@ -2446,17 +2451,125 @@ def main() -> int:
 
     print("[identity] removed tr_manifest import and enforced full SM-S948B / samsung / m3q identity")
 
-    # Disable torch brightness level slider in floating_feature.xml
+    # Floating feature fixes: torch brightness, single-camera IDs, remove S Pen & Privacy Display
     _ff_p = pr / "system/system/etc/floating_feature.xml"
     if _ff_p.is_file():
         _ff_t = read_text(_ff_p)
-        _ff_t2 = _ff_t.replace(
-            "<SEC_FLOATING_FEATURE_CAMERA_SUPPORT_TORCH_BRIGHTNESS_LEVEL>TRUE</SEC_FLOATING_FEATURE_CAMERA_SUPPORT_TORCH_BRIGHTNESS_LEVEL>",
-            "<SEC_FLOATING_FEATURE_CAMERA_SUPPORT_TORCH_BRIGHTNESS_LEVEL>FALSE</SEC_FLOATING_FEATURE_CAMERA_SUPPORT_TORCH_BRIGHTNESS_LEVEL>",
-        )
+        _ff_reps = [
+            ("<SEC_FLOATING_FEATURE_CAMERA_SUPPORT_TORCH_BRIGHTNESS_LEVEL>TRUE</SEC_FLOATING_FEATURE_CAMERA_SUPPORT_TORCH_BRIGHTNESS_LEVEL>",
+             "<SEC_FLOATING_FEATURE_CAMERA_SUPPORT_TORCH_BRIGHTNESS_LEVEL>FALSE</SEC_FLOATING_FEATURE_CAMERA_SUPPORT_TORCH_BRIGHTNESS_LEVEL>"),
+            ("<SEC_FLOATING_FEATURE_CAMERA_SUPPORT_LOGICAL_CAMERA>true</SEC_FLOATING_FEATURE_CAMERA_SUPPORT_LOGICAL_CAMERA>",
+             "<SEC_FLOATING_FEATURE_CAMERA_SUPPORT_LOGICAL_CAMERA>false</SEC_FLOATING_FEATURE_CAMERA_SUPPORT_LOGICAL_CAMERA>"),
+            ("<SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_TELE2>54</SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_TELE2>",
+             "<SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_TELE2>-1</SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_TELE2>"),
+            ("<SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_TELE_STANDARD_CROP>52</SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_TELE_STANDARD_CROP>",
+             "<SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_TELE_STANDARD_CROP>-1</SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_TELE_STANDARD_CROP>"),
+            ("<SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_UW>58</SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_UW>",
+             "<SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_UW>-1</SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_UW>"),
+            ("<SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_WIDE>56</SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_WIDE>",
+             "<SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_WIDE>-1</SEC_FLOATING_FEATURE_CAMERA_CONFIG_CAMID_WIDE>"),
+            ("<SEC_FLOATING_FEATURE_CAMERA_SUPPORT_PRIVACY_TOGGLE>TRUE</SEC_FLOATING_FEATURE_CAMERA_SUPPORT_PRIVACY_TOGGLE>",
+             "<SEC_FLOATING_FEATURE_CAMERA_SUPPORT_PRIVACY_TOGGLE>FALSE</SEC_FLOATING_FEATURE_CAMERA_SUPPORT_PRIVACY_TOGGLE>"),
+            ("<SEC_FLOATING_FEATURE_SECURITY_SUPPORT_KNOX_MATRIX_AI_PRIVACY>TRUE</SEC_FLOATING_FEATURE_SECURITY_SUPPORT_KNOX_MATRIX_AI_PRIVACY>",
+             "<SEC_FLOATING_FEATURE_SECURITY_SUPPORT_KNOX_MATRIX_AI_PRIVACY>FALSE</SEC_FLOATING_FEATURE_SECURITY_SUPPORT_KNOX_MATRIX_AI_PRIVACY>"),
+            (",logical_rear_camera:camera_id=20", ""),
+            (",physical_camera_tele:camera_id=52", ""),
+            (",physical_camera_tele2:camera_id=54", ""),
+        ]
+        _ff_t2 = _ff_t
+        for _a, _b in _ff_reps:
+            _ff_t2 = _ff_t2.replace(_a, _b)
+        for _tag in (
+            "SEC_FLOATING_FEATURE_COMMON_CONFIG_SPEN_SENSITIVITY_ADJUSTMENT",
+            "SEC_FLOATING_FEATURE_FRAMEWORK_CONFIG_SPEN_GARAGE_SPEC",
+            "SEC_FLOATING_FEATURE_FRAMEWORK_CONFIG_SPEN_VERSION",
+            "SEC_FLOATING_FEATURE_LCD_CONFIG_PRIVACY_DISPLAY",
+        ):
+            _ff_t2 = re.sub(rf"^\s*<{_tag}>.*?</{_tag}>\r?\n", "", _ff_t2, flags=re.M)
         if _ff_t2 != _ff_t:
             write_text_atomic(_ff_p, _ff_t2)
-            print("[floating_feature.xml] disabled TORCH_BRIGHTNESS_LEVEL")
+            print("[floating_feature.xml] updated camera/spen/privacy/torch flags")
+
+    # Disable seamless zoom and multi-lens flags in camera-feature.xml for X6871
+    _cf_p = pr / "system/system/cameradata/camera-feature.xml"
+    if _cf_p.is_file():
+        _cf_t = read_text(_cf_p)
+        _cf_t2 = _cf_t.replace('seamless-zoom-support="true"', 'seamless-zoom-support="false"')
+        _cf_t2 = _cf_t2.replace('physical-zoom-supported="true"', 'physical-zoom-supported="false"')
+        for _cf_flag in (
+            "SUPPORT_SEAMLESS_ZOOM", "SUPPORT_PORTRAIT_SEAMLESS_ZOOM", "SUPPORT_FOOD_SEAMLESS_ZOOM",
+            "SUPPORT_HYPER_LAPSE_SEAMLESS_ZOOM", "SUPPORT_BACK_WIDE_NORMAL_DUAL_PORTRAIT",
+            "SUPPORT_BACK_SECOND_TELE_CAMERA", "SUPPORT_BACK_PORTRAIT_SECOND_TELE_DUAL",
+            "SUPPORT_BACK_WIDE_NORMAL_DUAL_PORTRAIT_VIDEO", "SUPPORT_BACK_PORTRAIT_VIDEO_TELE_DUAL",
+            "SUPPORT_BACK_WIDE_PRO", "SUPPORT_BACK_TELE_PRO", "SUPPORT_BACK_SECOND_TELE_PRO",
+            "SUPPORT_SINGLE_TAKE_MULTI_CAMERA", "SUPPORT_SLOW_MOTION_MULTI_LENS", "SUPPORT_DUAL_BOKEH_EFFECT",
+            "SUPPORT_PRO_VIDEO_WIDE_LENS_60FPS", "SUPPORT_PRO_VIDEO_WIDE_LENS_120FPS",
+            "SUPPORT_PRO_VIDEO_TELE_LENS_60FPS", "SUPPORT_PRO_VIDEO_SECOND_TELE_LENS_60FPS",
+            "SUPPORT_WIDE_LENS_CORRECTION", "SUPPORT_FLASH_IN_WIDE_LENS",
+            "SUPPORT_ZOOM_SHORTCUT_WITH_LENS_BUTTON", "SUPPORT_ZOOM_MAP_VIEW",
+            "SUPPORT_LIVE_FOCUS_BACK_CAMERA_ANGLE_CHANGE_BY_ZOOM",
+        ):
+            _cf_t2 = re.sub(rf'(<local\s+name="{_cf_flag}"\s+value=")true(")', r'\g<1>false\g<2>', _cf_t2)
+        if _cf_t2 != _cf_t:
+            write_text_atomic(_cf_p, _cf_t2)
+            print("[camera-feature.xml] disabled seamless-zoom and multi-lens flags")
+
+    # Set 8GB ZRAM natively in vendor/etc/fstab.enableswap
+    _zram_fstab = sr / "vendor/etc/fstab.enableswap"
+    if _zram_fstab.is_file():
+        _zt = read_text(_zram_fstab)
+        _zt2 = _zt.replace("zramsize=55%", "zramsize=8589934592")
+        if _zt2 != _zt:
+            write_text_atomic(_zram_fstab, _zt2)
+            print("[fstab.enableswap] set zramsize=8589934592 (8GB)")
+
+    # Remove crashing/unneeded bloat APKs and ODM NFC XMLs
+    for _rm_dir in (
+        pr / "system/system/priv-app/GpuWatchApp",
+        pr / "system/system/priv-app/AirCommand",
+        pr / "system/system/app/FactoryAirCommandManager",
+    ):
+        if _rm_dir.exists():
+            shutil.rmtree(_rm_dir)
+            print(f"[bloat] removed {_rm_dir.name}")
+    _odm_perm = sr / "odm/etc/permissions"
+    if _odm_perm.is_dir():
+        for _nfc_xml in _odm_perm.glob("*nfc*"):
+            _nfc_xml.unlink()
+            print(f"[odm/nfc] removed {_nfc_xml.name}")
+
+    # Keep imsservice.apk intact (platform-signed sharedUserId=android.uid.system + protected-broadcasts);
+    # com.sec.imsservice is disabled via x6871_postboot.sh.
+
+    # Install Stock TranssionCamera + native libs + camera helper jars
+    _tcam_local = Path(__file__).resolve().parent / "transsion_camera"
+    _tcam_dump = _tcam_local if _tcam_local.is_dir() else (Path(__file__).resolve().parents[1] / "Stock-X6871-Deep-Dump/02_CAMERA")
+    _tcam_apk_src = _tcam_dump / "TranssionCamera/TranssionCamera.apk"
+    if _tcam_apk_src.is_file():
+        _tcam_dir = pr / "system/system/priv-app/TranssionCamera"
+        _tcam_lib_dir = _tcam_dir / "lib/arm64"
+        _tcam_lib_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(_tcam_apk_src, _tcam_dir / "TranssionCamera.apk")
+        os.chmod(_tcam_dir / "TranssionCamera.apk", 0o644)
+        for _so in (_tcam_dump / "tr_product_lib64").glob("*.so"):
+            shutil.copy2(_so, _tcam_lib_dir / _so.name)
+            os.chmod(_tcam_lib_dir / _so.name, 0o644)
+            ensure_config_line(sfc, rf"/system/priv-app/TranssionCamera/lib/arm64/{re.escape(_so.name)} u:object_r:system_file:s0")
+            ensure_config_line(sfs, f"system/system/priv-app/TranssionCamera/lib/arm64/{_so.name} 0 0 0644")
+        ensure_config_line(sfc, r"/system/priv-app/TranssionCamera(/.*)? u:object_r:system_file:s0")
+        ensure_config_line(sfs, "system/system/priv-app/TranssionCamera 0 0 0755")
+        ensure_config_line(sfs, "system/system/priv-app/TranssionCamera/TranssionCamera.apk 0 0 0644")
+        ensure_config_line(sfs, "system/system/priv-app/TranssionCamera/lib 0 0 0755")
+        ensure_config_line(sfs, "system/system/priv-app/TranssionCamera/lib/arm64 0 0 0755")
+        for _jar in ("camadapter.jar", "batterytempwarnforcamera.jar"):
+            _jsrc = _tcam_dump / _jar
+            if _jsrc.is_file():
+                _jdst = pr / "system/system/framework" / _jar
+                shutil.copy2(_jsrc, _jdst)
+                os.chmod(_jdst, 0o644)
+                ensure_config_line(sfc, rf"/system/framework/{re.escape(_jar)} u:object_r:system_file:s0")
+                ensure_config_line(sfs, f"system/system/framework/{_jar} 0 0 0644")
+        print("[TranssionCamera] installed Stock TranssionCamera + tr_product_lib64 + helper jars")
 
     # Patch libvkmanager.so AServiceManager_getService() calls -> mov x0, xzr
     # Avoids 30s hang waiting for ISehVaultKeeper/default while keeping getInstance() valid for DmcService.

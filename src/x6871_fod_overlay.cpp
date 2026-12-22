@@ -120,7 +120,7 @@ static void* overlay_thread(void*) {
     void* sc_sp[1] = {nullptr};
 
     // FX_SURFACE_NORMAL = 0x00000000 (BufferStateLayer for Gralloc PrivateHandle layer name)
-    int32_t st = create_surf(scc_sp.ptr, str8, 232, 232, 1, sc_sp, 0, parent_sp, meta, nullptr);
+    int32_t st = create_surf(scc_sp.ptr, str8, 192, 192, 1, sc_sp, 0, parent_sp, meta, nullptr);
     if (str8_dtor) str8_dtor(str8);
 
     if (st != 0 || !sc_sp[0]) {
@@ -143,8 +143,8 @@ static void* overlay_thread(void*) {
             int32_t dy = y * 2 - (buf.height - 1);
             for (int32_t x = 0; x < buf.width; x++) {
                 int32_t dx = x * 2 - (buf.width - 1);
-                // Circle of radius ~110px (diameter 220px inside 232x232) with transparent corners.
-                px[y * px_stride + x] = (dx * dx + dy * dy <= 220 * 220) ? 0xFFFFFFFFu : 0x00000000u;
+                // Circle of radius ~92px (diameter 184px inside 192x192) with transparent corners.
+                px[y * px_stride + x] = (dx * dx + dy * dy <= 184 * 184) ? 0xFFFFFFFFu : 0x00000000u;
             }
         }
         surf_unlock_post(surf_sp.ptr);
@@ -156,9 +156,9 @@ static void* overlay_thread(void*) {
     void* tx = calloc(1, 4096);
     tx_ctor(tx);
     if (tx_layer) tx_layer(tx, sc_sp, 0x7fffffff);
-    if (tx_pos) tx_pos(tx, sc_sp, 424.0f, 2075.0f);
+    if (tx_pos) tx_pos(tx, sc_sp, 444.0f, 2094.0f);
     if (tx_crop) {
-        Rect r{0, 0, 232, 232};
+        Rect r{0, 0, 192, 192};
         tx_crop(tx, sc_sp, &r);
     }
     if (tx_alpha) tx_alpha(tx, sc_sp, 1.0f);

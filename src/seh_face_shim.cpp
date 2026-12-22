@@ -18,6 +18,8 @@ void AIBinder_markVintfStability(void* binder);
 int32_t AIBinder_setExtension(void* binder, void* ext);
 int32_t AIBinder_prepareTransaction(void* binder, void** in);
 int32_t AIBinder_transact(void* binder, uint32_t code, void** in, void** out, uint32_t flags);
+long lseek(int fd, long offset, int whence);
+int close(int fd);
 void* AIBinder_getUserData(void* binder);
 
 int32_t AParcel_readInt32(const void* parcel, int32_t* value);
@@ -50,6 +52,37 @@ void free(void* ptr);
 #define ANDROID_LOG_ERROR 6
 
 static const char* kTag = "SEH_FACE_SHIM";
+static void* get_real_dlsym_early(void) {
+    return dlvsym(RTLD_NEXT, "dlsym", nullptr);
+}
+
+static int32_t real_AIBinder_transact(void* binder, uint32_t code, void** in, void** out, uint32_t flags) {
+    using fn_t = int32_t (*)(void*, uint32_t, void**, void**, uint32_t);
+    static fn_t real_fn = nullptr;
+    if (!real_fn) {
+        using fn_dlsym_t = void* (*)(void*, const char*);
+        fn_dlsym_t rd = (fn_dlsym_t)get_real_dlsym_early();
+        real_fn = rd ? (fn_t)rd(RTLD_NEXT, "AIBinder_transact") : nullptr;
+    }
+    return real_fn ? real_fn(binder, code, in, out, flags) : -1;
+}
+
+static int has_real_enrolled_face(void) {
+    using fn_open_t = int (*)(const char*, int, ...);
+    static fn_open_t real_open = nullptr;
+    if (!real_open) {
+        using fn_dlsym_t = void* (*)(void*, const char*);
+        fn_dlsym_t rd = (fn_dlsym_t)get_real_dlsym_early();
+        real_open = rd ? (fn_open_t)rd(RTLD_NEXT, "open") : nullptr;
+    }
+    if (!real_open) return 1;
+    int fd = real_open("/data/vendor_de/0/facedata/faceIdEnroll.yuv", 0);
+    if (fd < 0) return 0;
+    long sz = lseek(fd, 0, 2 /* SEEK_END */);
+    close(fd);
+    return sz > 0 ? 1 : 0;
+}
+
 static const char* kSehFaceDesc = "vendor.samsung.hardware.biometrics.face.ISehFace";
 static const char* kSehSessionDesc = "vendor.samsung.hardware.biometrics.face.ISehSession";
 static const char* kCancelDesc = "android.hardware.biometrics.common.ICancellationSignal";
@@ -90,7 +123,7 @@ static int32_t on_cancel_transact(void* binder, uint32_t code, const void* in, v
             void* rin = nullptr;
             void* rout = nullptr;
             if (AIBinder_prepareTransaction(w->real_cancel, &rin) == 0) {
-                AIBinder_transact(w->real_cancel, 1u, &rin, &rout, 0);
+                real_AIBinder_transact(w->real_cancel, 1u, &rin, &rout, 0);
                 if (rout) AParcel_delete(rout);
             }
         }
@@ -140,7 +173,7 @@ static int32_t on_seh_session_transact(void* binder, uint32_t code, const void* 
             int32_t st = AIBinder_prepareTransaction(real_session, &rin);
             if (st == 0) {
                 AParcel_writeInt64(rin, op_id);
-                st = AIBinder_transact(real_session, 5u /* ISession::authenticate */, &rin, &rout, 0);
+                st = real_AIBinder_transact(real_session, 5u /* ISession::authenticate */, &rin, &rout, 0);
             }
             if (st != 0 || !rout) {
                 __android_log_print(ANDROID_LOG_ERROR, kTag, "ISession::authenticate failed st=%d", st);
@@ -217,7 +250,7 @@ static int32_t on_seh_session_transact(void* binder, uint32_t code, const void* 
                 void* rin = nullptr;
                 void* rout = nullptr;
                 if (AIBinder_prepareTransaction(real_session, &rin) == 0) {
-                    AIBinder_transact(real_session, 11u /* ISession::close */, &rin, &rout, 0);
+                    real_AIBinder_transact(real_session, 11u /* ISession::close */, &rin, &rout, 0);
                     if (rout) AParcel_delete(rout);
                 }
             }
@@ -275,7 +308,7 @@ static int32_t on_seh_face_transact(void* binder, uint32_t code, const void* in,
             AParcel_writeInt32(rin, sensor_id);
             AParcel_writeInt32(rin, user_id);
             AParcel_writeStrongBinder(rin, cb);
-            st = AIBinder_transact(g_real_iface, 2u /* IFace::createSession */, &rin, &rout, 0);
+            st = real_AIBinder_transact(g_real_iface, 2u /* IFace::createSession */, &rin, &rout, 0);
         }
         if (cb) AIBinder_decStrong(cb);
 
@@ -522,4 +555,21 @@ int32_t AServiceManager_registerLazyService(void* binder, const char* instance) 
     }
     maybe_attach_seh_face(binder, instance);
     return real_reg ? real_reg(binder, instance) : -1;
+}
+
+int32_t AIBinder_transact(void* binder, uint32_t code, void** in, void** out, uint32_t flags) {
+    if (code == 13u /* ISessionCallback::onEnrollmentsEnumerated */ &&
+        flags == 0x10000000u /* FLAG_ONEWAY */ &&
+        in && *in && !has_real_enrolled_face()) {
+        void* empty_in = nullptr;
+        if (AIBinder_prepareTransaction(binder, &empty_in) == 0 && empty_in) {
+            AParcel_writeInt32(empty_in, 0);
+            int32_t rc = real_AIBinder_transact(binder, code, &empty_in, out, flags);
+            if (empty_in) AParcel_delete(empty_in);
+            __android_log_print(ANDROID_LOG_INFO, kTag,
+                                "suppressed phantom enumerated face id (faceIdEnroll.yuv missing/empty)");
+            return rc;
+        }
+    }
+    return real_AIBinder_transact(binder, code, in, out, flags);
 }
