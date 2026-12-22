@@ -52,6 +52,7 @@ enum {
     TX_GET_ICC_CARD_STATUS = 1,
     TX_SET_RESPONSE_FUNCTIONS = 13,
     TX_NET_SET_RESPONSE_FUNCTIONS = 21,
+    TX_NET_IMS_PREFERENCE_CHANGED = 8,
     TX_NET_SIGNAL_LEVEL_INFO_CHANGED = 14,
     TX_GET_INTERFACE_VERSION = 0xffffff,
     TX_GET_INTERFACE_HASH = 0xfffffe,
@@ -335,6 +336,28 @@ static int32_t handle_transact(SlotState* st, uint32_t code, const void* in, voi
     return 0;
 }
 
+static void send_ims_preference_changed(SlotState* st) {
+    pthread_mutex_lock(st->lock_words);
+    void* ind = st->net_ind_binder;
+    if (ind) AIBinder_incStrong(ind);
+    pthread_mutex_unlock(st->lock_words);
+    if (!ind) return;
+
+    static const int32_t kPrefs[13] = {1, 1, 0, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0};
+    void* in_p = nullptr;
+    if (AIBinder_prepareTransaction(ind, &in_p) == 0 && in_p) {
+        AParcel_writeInt32(in_p, 1); // SehRadioIndicationType::UNSOLICITED = 1
+        AParcel_writeInt32(in_p, 13);
+        for (int i = 0; i < 13; i++) {
+            AParcel_writeInt32(in_p, kPrefs[i]);
+        }
+        void* out_p = nullptr;
+        int32_t rc = AIBinder_transact(ind, TX_NET_IMS_PREFERENCE_CHANGED, &in_p, &out_p, 1 /* FLAG_ONEWAY */);
+        __android_log_print(4, kTag, "slot%d imsPreferenceChanged -> rc=%d", st->slot_id + 1, rc);
+    }
+    AIBinder_decStrong(ind);
+}
+
 static void send_signal_level_info(SlotState* st, int32_t bar) {
     pthread_mutex_lock(st->lock_words);
     void* ind = st->net_ind_binder;
@@ -406,6 +429,7 @@ static int32_t handle_net_transact(SlotState* st, uint32_t code, const void* in,
         st->net_resp_binder = resp;
         st->net_ind_binder = ind;
         pthread_mutex_unlock(st->lock_words);
+        send_ims_preference_changed(st);
         AParcel_writeInt32(out, 0);
         return 0;
     }

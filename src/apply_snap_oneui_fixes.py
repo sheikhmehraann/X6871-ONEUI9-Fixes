@@ -264,7 +264,7 @@ def main() -> int:
         ("ro.debuggable", "1"),
         ("persist.service.debuggable", "1"),
         ("persist.service.adb.enable", "1"),
-        ("persist.sys.usb.config", "adb"),
+        ("persist.sys.usb.config", "mtp,adb"),
         ("persist.sys.disable_rescue", "true"),
     ]
     out_bp = []
@@ -323,7 +323,7 @@ def main() -> int:
             if pk not in seen_padb:
                 out_pbp.append(f"{pk}={pv}")
         write_text_atomic(pbp, "\n".join(out_pbp) + "\n")
-        print("[product/build.prop] set persist.sys.usb.config=adb + debug ADB props")
+        print("[product/build.prop] set persist.sys.usb.config=mtp,adb + debug ADB props")
 
     # 2. Replace cgroups.json (remove sfreezer v1, use stock Cgroup v2)
     cg_dst = pr / "system/system/etc/cgroups.json"
@@ -2087,6 +2087,20 @@ def main() -> int:
         ensure_config_line(ppc, "persist.sys.csc_status\tu:object_r:radio_prop:s0", "persist.sys.csc_status")
         ensure_config_line(ppc, "persist.sys.omc.\tu:object_r:radio_prop:s0", "persist.sys.omc.")
         ensure_config_line(ppc, "persist.sys.sec_subid\tu:object_r:radio_prop:s0", "persist.sys.sec_subid")
+        for _cid_prop in (
+            "persist.sys.activation_result",
+            "persist.sys.opu_status",
+            "persist.sys.sec_group",
+            "persist.sys.sec_operator",
+            "persist.sys.sed_update",
+            "persist.sys.singlesku_activate",
+            "persist.sys.setupwizard.activation_reboot",
+            "persist.sys.vzw_setup_running",
+            "ril.matched_code",
+            "ril.matchedcsc",
+            "ril.official_cscver",
+        ):
+            ensure_config_line(ppc, f"{_cid_prop}\tu:object_r:csc_prop:s0", _cid_prop)
 
     # Populate /optics and /prism/etc from unpacked HOME_CSC_OXM (55+ global regions) so scs/OMCAgent
     # sets ro.csc.*, countryiso, and global carrier/IMS/GamingHub/Themes/Bixby/AI configs.
@@ -2577,37 +2591,8 @@ def main() -> int:
                 aspa_txt = aspa_txt.replace("</config>", '    <allowed-system-preload package="com.mediatek.ims"/>\n</config>')
             write_text_atomic(aspa_p, aspa_txt)
 
-        # Patch telephony-common.jar ImsPreference.isSmsOverIpSupported() -> true so SmsDomainSelector
-        # routes SMS over IMS (MtkImsSmsImpl) on NR_SA/LTE instead of failing on CS.
-        tc_jar = pr / "system/system/framework/telephony-common.jar"
-        if tc_jar.is_file():
-            import hashlib as _hl_tc, io as _io_tc, zipfile as _zf_tc, zlib as _zl_tc
-            _tc_target = bytes.fromhex("5500de0b0f00")
-            _tc_repl = bytes.fromhex("12100f000000")
-            _tc_buf = _io_tc.BytesIO()
-            _tc_patched = False
-            with _zf_tc.ZipFile(tc_jar, "r") as zin, _zf_tc.ZipFile(_tc_buf, "w") as zout:
-                for info in zin.infolist():
-                    data = zin.read(info.filename)
-                    if info.filename == "classes.dex":
-                        _off = 0x13F384
-                        if bytes(data[_off : _off + len(_tc_target)]) == _tc_target:
-                            d = bytearray(data)
-                            d[_off : _off + len(_tc_target)] = _tc_repl
-                            d[12:32] = _hl_tc.sha1(d[32:]).digest()
-                            struct.pack_into("<I", d, 8, _zl_tc.adler32(d[12:]) & 0xFFFFFFFF)
-                            data = bytes(d)
-                            _tc_patched = True
-                    ni = _zf_tc.ZipInfo(info.filename, info.date_time)
-                    ni.compress_type = info.compress_type
-                    ni.external_attr = info.external_attr
-                    zout.writestr(ni, data)
-            if _tc_patched:
-                _tc_tmp = tc_jar.with_name("telephony-common.jar.tmp_ephs")
-                _tc_tmp.write_bytes(_tc_buf.getvalue())
-                os.replace(_tc_tmp, tc_jar)
-                os.chmod(tc_jar, 0o644)
-                print("[sms] patched telephony-common.jar ImsPreference.isSmsOverIpSupported -> true")
+        # ImsPreference.isSmsOverIpSupported() is enabled via ISehRadioNetworkIndication::imsPreferenceChanged
+        # in seh_radio_sim_hal.cpp so telephony-common.jar stays stock and matches boot-telephony-common.*.
         seapp_p = pr / "system/system/etc/selinux/plat_seapp_contexts"
         if seapp_p.is_file():
             ensure_config_line(seapp_p, "user=_app isPrivApp=true name=com.mediatek.ims domain=radio type=radio_data_file", "user=_app isPrivApp=true name=com.mediatek.ims")
