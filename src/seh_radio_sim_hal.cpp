@@ -382,11 +382,15 @@ static void send_signal_level_info(SlotState* st, int32_t bar) {
 static void* signal_bar_loop(void* arg) {
     (void)arg;
     int sent_fast[2] = {0, 0};
+    int slow_tick = 0;
     for (;;) {
         bool any_fast = false;
         for (int i = 0; i < 2; i++) {
             if (g_slots[i].net_ind_binder && sent_fast[i] < 10) {
                 send_signal_level_info(&g_slots[i], 4);
+                if (sent_fast[i] == 0 || sent_fast[i] == 5 || sent_fast[i] == 9) {
+                    send_ims_preference_changed(&g_slots[i]);
+                }
                 sent_fast[i]++;
                 any_fast = true;
             }
@@ -394,11 +398,16 @@ static void* signal_bar_loop(void* arg) {
         if (any_fast) {
             usleep(100000); // 100ms for first 1s after setResponseFunctions
         } else {
+            bool send_pref = (slow_tick % 6 == 0); // every 30s
             for (int i = 0; i < 2; i++) {
                 if (g_slots[i].net_ind_binder) {
                     send_signal_level_info(&g_slots[i], 4);
+                    if (send_pref) {
+                        send_ims_preference_changed(&g_slots[i]);
+                    }
                 }
             }
+            slow_tick++;
             sleep(5);
         }
     }

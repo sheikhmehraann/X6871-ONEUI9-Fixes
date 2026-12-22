@@ -87,6 +87,78 @@ static const char* kSehFaceDesc = "vendor.samsung.hardware.biometrics.face.ISehF
 static const char* kSehSessionDesc = "vendor.samsung.hardware.biometrics.face.ISehSession";
 static const char* kCancelDesc = "android.hardware.biometrics.common.ICancellationSignal";
 
+using fn_class_define_t = void* (*)(const char*, void* (*)(void*), void (*)(void*), int32_t (*)(void*, uint32_t, const void*, void*));
+using fn_on_destroy_t = void (*)(void*);
+using fn_on_transact_t = int32_t (*)(void*, uint32_t, const void*, void*);
+static fn_on_destroy_t g_real_common_cancel_destroy = nullptr;
+static fn_on_transact_t g_real_common_cancel_transact = nullptr;
+static void* g_canceled_keys[32] = {};
+
+static int mark_key_canceled(void* k) {
+    if (!k) return 1;
+    for (int i = 0; i < 32; i++) {
+        if (__atomic_load_n(&g_canceled_keys[i], __ATOMIC_ACQUIRE) == k) {
+            return 0;
+        }
+    }
+    for (int i = 0; i < 32; i++) {
+        void* expected = nullptr;
+        if (__atomic_compare_exchange_n(&g_canceled_keys[i], &expected, k, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+            return 1;
+        }
+    }
+    return 1;
+}
+
+static void clear_key_canceled(void* k) {
+    if (!k) return;
+    for (int i = 0; i < 32; i++) {
+        void* expected = k;
+        __atomic_compare_exchange_n(&g_canceled_keys[i], &expected, nullptr, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED);
+    }
+}
+
+static void hook_common_cancel_destroy(void* userData) {
+    clear_key_canceled(userData);
+    if (g_real_common_cancel_destroy) g_real_common_cancel_destroy(userData);
+}
+
+static int32_t hook_common_cancel_transact(void* binder, uint32_t code, const void* in, void* out) {
+    if (code == 1u /* cancel */) {
+        void* ud = AIBinder_getUserData(binder);
+        void* key = ud ? ud : binder;
+        if (!mark_key_canceled(key)) {
+            __android_log_print(ANDROID_LOG_INFO, kTag, "suppressed duplicate ICancellationSignal::cancel(%p)", key);
+            AParcel_writeInt32(out, 0);
+            return 0;
+        }
+    }
+    return g_real_common_cancel_transact ? g_real_common_cancel_transact(binder, code, in, out) : 0;
+}
+
+static int32_t on_cancel_transact(void* binder, uint32_t code, const void* in, void* out);
+
+extern "C" __attribute__((visibility("default")))
+void* AIBinder_Class_define(const char* interfaceDescriptor,
+                            void* (*onCreate)(void*),
+                            void (*onDestroy)(void*),
+                            int32_t (*onTransact)(void*, uint32_t, const void*, void*)) {
+    static fn_class_define_t real_fn = nullptr;
+    if (!real_fn) {
+        using fn_dlsym_t = void* (*)(void*, const char*);
+        fn_dlsym_t rd = (fn_dlsym_t)dlvsym(RTLD_NEXT, "dlsym", nullptr);
+        real_fn = rd ? (fn_class_define_t)rd(RTLD_NEXT, "AIBinder_Class_define") : nullptr;
+    }
+    if (interfaceDescriptor && strcmp(interfaceDescriptor, kCancelDesc) == 0 &&
+        onTransact != hook_common_cancel_transact && onTransact != on_cancel_transact) {
+        g_real_common_cancel_destroy = onDestroy;
+        g_real_common_cancel_transact = onTransact;
+        __android_log_print(ANDROID_LOG_INFO, kTag, "hooked stock ICancellationSignal AIBinder_Class");
+        return real_fn ? real_fn(interfaceDescriptor, onCreate, hook_common_cancel_destroy, hook_common_cancel_transact) : nullptr;
+    }
+    return real_fn ? real_fn(interfaceDescriptor, onCreate, onDestroy, onTransact) : nullptr;
+}
+
 static void* g_real_iface = nullptr;
 static void* g_seh_face_cls = nullptr;
 static void* g_seh_session_cls = nullptr;

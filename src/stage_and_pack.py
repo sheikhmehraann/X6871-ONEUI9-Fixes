@@ -275,6 +275,12 @@ def main() -> int:
             if pr.returncode != 0:
                 print(pr.stderr, file=sys.stderr)
                 return pr.returncode
+        pwr_ovl_local = HERE / "X6871OneUI9PowerOverlay.apk"
+        if pwr_ovl_local.is_file():
+            pr = run(adb + ["push", str(pwr_ovl_local), "/data/local/tmp/snap_oneui_pack_work/X6871OneUI9PowerOverlay.apk"])
+            if pr.returncode != 0:
+                print(pr.stderr, file=sys.stderr)
+                return pr.returncode
         ims_assets_dir = HERE / "ims_assets"
         if ims_assets_dir.is_dir():
             pr = run(adb + ["push", str(ims_assets_dir), "/data/local/tmp/snap_oneui_pack_work/ims_assets"])

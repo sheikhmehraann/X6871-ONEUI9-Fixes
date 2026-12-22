@@ -10,6 +10,8 @@ import os
 import re
 import shutil
 import struct
+import subprocess
+import sys
 from pathlib import Path
 
 
@@ -198,6 +200,8 @@ def _patch_ims_apk(ims_bytes: bytes, volte_dex: bytes | None = None) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(ims_bytes), "r") as zin, zipfile.ZipFile(buf, "w") as zout:
         for info in zin.infolist():
+            if info.filename == "classes2.dex" and volte_dex is not None:
+                continue
             data = zin.read(info.filename)
             if info.filename == "classes.dex":
                 d = bytearray(data)
@@ -815,6 +819,7 @@ def main() -> int:
             "    class late_start\n"
             "    user root\n"
             "    group root\n"
+            "    seclabel u:r:su:s0\n"
             "    disabled\n"
             "    oneshot\n\n"
             "on property:sys.boot_completed=1\n"
@@ -840,12 +845,20 @@ def main() -> int:
             "#!/system/bin/sh\n"
             "mkdir -p /data/DownFilters/Lib /data/DownFilters/Lib64 /data/DownFilters/Res /data/DownFilters/Tex /data/DownFilters/MyFilter\n"
             "mkdir -p /data/overlays/preferences /data/overlays/current_locale_apks /data/overlays/db /data/overlays/wallpapertheme /data/overlays/main_packages /data/overlays/jsonfiles /data/overlays/cached_data /data/overlays/version\n"
+            "mkdir -p /data/efs/imei\n"
+            "if [ ! -s /data/efs/imei/mps_code.dat ]; then printf 'INS' > /data/efs/imei/mps_code.dat; fi\n"
+            "chown 1000:1000 /data/efs/imei /data/efs/imei/mps_code.dat 2>/dev/null || true\n"
+            "chmod 0775 /data/efs/imei 2>/dev/null || true\n"
+            "chmod 0664 /data/efs/imei/mps_code.dat 2>/dev/null || true\n"
             "chown -R system:system /data/DownFilters /data/overlays 2>/dev/null || true\n"
             "chmod -R 0775 /data/DownFilters /data/overlays 2>/dev/null || true\n"
             "chcon -R u:object_r:radio_data_file:s0 /data/efs/sec_efs/sim_profile.db* 2>/dev/null || true\n"
             "chcon -R u:object_r:system_app_data_file:s0 /data/overlays /data/DownFilters 2>/dev/null || true\n"
             "R=/data/adb/ksu/bin/resetprop\n"
             "if [ -x \"$R\" ]; then\n"
+            "  \"$R\" ro.csc.sales_code INS\n"
+            "  \"$R\" persist.sys.omc_sales_code INS\n"
+            "  \"$R\" persist.sys.ims.last_omcnw_code INS\n"
             "  \"$R\" ro.product.system_dlkm.brand samsung\n"
             "  \"$R\" ro.product.system_dlkm.device m3q\n"
             "  \"$R\" ro.product.system_dlkm.manufacturer samsung\n"
@@ -868,10 +881,25 @@ def main() -> int:
             "  sleep 1\n"
             "  i=$((i + 1))\n"
             "done\n"
-            "pm disable com.sec.imsservice >/dev/null 2>&1 || true\n"
+            "pm disable-user --user 0 com.sec.imsservice >/dev/null 2>&1 || true\n"
+            "pm unhide com.sec.imsservice >/dev/null 2>&1 || true\n"
+            "pm disable-user --user 0 com.samsung.android.networkdiagnostic >/dev/null 2>&1 || true\n"
+            "pm hide com.samsung.android.networkdiagnostic >/dev/null 2>&1 || true\n"
             "pm disable com.samsung.android.service.aircommand >/dev/null 2>&1 || true\n"
             "pm disable com.samsung.android.app.factoryaircommandmanager >/dev/null 2>&1 || true\n"
             "pm disable com.samsung.gpuwatchapp >/dev/null 2>&1 || true\n"
+            "if [ \"$(getprop persist.sys.usb.config)\" = \"adb\" ]; then setprop persist.sys.usb.config mtp,adb; fi\n"
+            "setprop persist.vendor.mtk.volte.enable 1\n"
+            "setprop persist.vendor.mtk.vonr.enable 1\n"
+            "setprop persist.vendor.radio.volte_state 1\n"
+            "setprop persist.radio.is_vonr_enabled_0 true\n"
+            "setprop persist.radio.is_vonr_enabled_1 true\n"
+            "settings put system voicecall_type 0\n"
+            "settings put system voicecall_type2 0\n"
+            "settings put global volte_vt_enabled 1\n"
+            "echo 3e1 > /proc/gesture_function 2>/dev/null || true\n"
+            "echo cc1 > /proc/gesture_function 2>/dev/null || true\n"
+            "echo fp1 > /proc/gesture_function 2>/dev/null || true\n"
             "ab=$(settings get global adaptive_battery_management_enabled 2>/dev/null)\n"
             "if [ -z \"$ab\" ] || [ \"$ab\" = \"null\" ]; then settings put global adaptive_battery_management_enabled 1; fi\n"
             "r=$(settings get global ram_expand_size_list 2>/dev/null)\n"
@@ -2550,7 +2578,7 @@ def main() -> int:
     _tcam_dump = _tcam_local if _tcam_local.is_dir() else (Path(__file__).resolve().parents[1] / "Stock-X6871-Deep-Dump/02_CAMERA")
     _tcam_apk_src = _tcam_dump / "TranssionCamera/TranssionCamera.apk"
     if _tcam_apk_src.is_file():
-        _tcam_dir = pr / "system/system/priv-app/TranssionCamera"
+        _tcam_dir = pr / "system/system/app/TranssionCamera"
         _tcam_lib_dir = _tcam_dir / "lib/arm64"
         _tcam_lib_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(_tcam_apk_src, _tcam_dir / "TranssionCamera.apk")
@@ -2558,30 +2586,34 @@ def main() -> int:
         for _so in (_tcam_dump / "tr_product_lib64").glob("*.so"):
             shutil.copy2(_so, _tcam_lib_dir / _so.name)
             os.chmod(_tcam_lib_dir / _so.name, 0o644)
-            ensure_config_line(sfc, rf"/system/priv-app/TranssionCamera/lib/arm64/{re.escape(_so.name)} u:object_r:system_file:s0")
-            ensure_config_line(sfs, f"system/system/priv-app/TranssionCamera/lib/arm64/{_so.name} 0 0 0644")
-        ensure_config_line(sfc, r"/system/priv-app/TranssionCamera(/.*)? u:object_r:system_file:s0")
-        ensure_config_line(sfs, "system/system/priv-app/TranssionCamera 0 0 0755")
-        ensure_config_line(sfs, "system/system/priv-app/TranssionCamera/TranssionCamera.apk 0 0 0644")
-        ensure_config_line(sfs, "system/system/priv-app/TranssionCamera/lib 0 0 0755")
-        ensure_config_line(sfs, "system/system/priv-app/TranssionCamera/lib/arm64 0 0 0755")
+            ensure_config_line(sfc, rf"/system/app/TranssionCamera/lib/arm64/{re.escape(_so.name)} u:object_r:system_file:s0", f"/system/app/TranssionCamera/lib/arm64/{re.escape(_so.name)} ")
+            ensure_config_line(sfs, f"system/system/app/TranssionCamera/lib/arm64/{_so.name} 0 0 0644", f"system/system/app/TranssionCamera/lib/arm64/{_so.name} ")
+        ensure_config_line(sfc, r"/system/app/TranssionCamera(/.*)? u:object_r:system_file:s0", r"/system/app/TranssionCamera(/.*)? ")
+        ensure_config_line(sfs, "system/system/app/TranssionCamera 0 0 0755", "system/system/app/TranssionCamera ")
+        ensure_config_line(sfs, "system/system/app/TranssionCamera/TranssionCamera.apk 0 0 0644", "system/system/app/TranssionCamera/TranssionCamera.apk ")
+        ensure_config_line(sfs, "system/system/app/TranssionCamera/lib 0 0 0755", "system/system/app/TranssionCamera/lib ")
+        ensure_config_line(sfs, "system/system/app/TranssionCamera/lib/arm64 0 0 0755", "system/system/app/TranssionCamera/lib/arm64 ")
         for _jar in ("camadapter.jar", "batterytempwarnforcamera.jar"):
             _jsrc = _tcam_dump / _jar
             if _jsrc.is_file():
                 _jdst = pr / "system/system/framework" / _jar
                 shutil.copy2(_jsrc, _jdst)
                 os.chmod(_jdst, 0o644)
-                ensure_config_line(sfc, rf"/system/framework/{re.escape(_jar)} u:object_r:system_file:s0")
-                ensure_config_line(sfs, f"system/system/framework/{_jar} 0 0 0644")
+                ensure_config_line(sfc, rf"/system/framework/{re.escape(_jar)} u:object_r:system_file:s0", f"/system/framework/{re.escape(_jar)} ")
+                ensure_config_line(sfs, f"system/system/framework/{_jar} 0 0 0644", f"system/system/framework/{_jar} ")
         _tcam_ovl_src = _tcam_dump / "TranCamera_Overlay_X6871_OP_ui5.apk"
         if _tcam_ovl_src.is_file():
-            _tcam_ovl_dir = pr / "system/system/product/overlay"
+            _tcam_ovl_dir = pr / "product/overlay"
             _tcam_ovl_dir.mkdir(parents=True, exist_ok=True)
             _tcam_ovl_dst = _tcam_ovl_dir / "TranCamera_Overlay_X6871_OP_ui5.apk"
             shutil.copy2(_tcam_ovl_src, _tcam_ovl_dst)
             os.chmod(_tcam_ovl_dst, 0o644)
-            ensure_config_line(sfc, r"/system/product/overlay/TranCamera_Overlay_X6871_OP_ui5\.apk u:object_r:system_file:s0")
-            ensure_config_line(sfs, "system/system/product/overlay/TranCamera_Overlay_X6871_OP_ui5.apk 0 0 0644")
+            _pfc = pr / "config/product_file_contexts"
+            _pfs = pr / "config/product_fs_config"
+            if _pfc.is_file():
+                ensure_config_line(_pfc, r"/product/overlay/TranCamera_Overlay_X6871_OP_ui5\.apk u:object_r:system_file:s0", r"/product/overlay/TranCamera_Overlay_X6871_OP_ui5\.apk ")
+            if _pfs.is_file():
+                ensure_config_line(_pfs, "product/overlay/TranCamera_Overlay_X6871_OP_ui5.apk 0 0 0644", "product/overlay/TranCamera_Overlay_X6871_OP_ui5.apk ")
         print("[TranssionCamera] installed Stock TranssionCamera + overlay + tr_product_lib64 + helper jars")
 
     # Patch libvkmanager.so AServiceManager_getService() calls -> mov x0, xzr
@@ -2914,13 +2946,17 @@ def main() -> int:
     fwk_apk = pr / "system/system/framework/framework-res.apk"
     pwr_xml = Path(__file__).resolve().parent / "power_profile.xml"
     pwr_script = Path(__file__).resolve().parent / "build_power_overlay.py"
-    if fwk_apk.is_file() and pwr_xml.is_file() and pwr_script.is_file():
+    pwr_prebuilt = Path(__file__).resolve().parent / "X6871OneUI9PowerOverlay.apk"
+    if pwr_prebuilt.is_file() or (fwk_apk.is_file() and pwr_xml.is_file() and pwr_script.is_file()):
         pwr_ovl = pr / "system_ext/overlay/X6871OneUI9PowerOverlay.apk"
         pwr_ovl.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            [sys.executable, str(pwr_script), str(fwk_apk), str(pwr_xml), str(pwr_ovl)],
-            check=True,
-        )
+        if pwr_prebuilt.is_file():
+            shutil.copy2(pwr_prebuilt, pwr_ovl)
+        else:
+            subprocess.run(
+                [sys.executable, str(pwr_script), str(fwk_apk), str(pwr_xml), str(pwr_ovl)],
+                check=True,
+            )
         os.chmod(pwr_ovl, 0o644)
         se_fc = pr / "config/system_ext_file_contexts"
         se_fs = pr / "config/system_ext_fs_config"

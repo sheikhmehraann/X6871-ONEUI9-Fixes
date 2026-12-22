@@ -209,6 +209,7 @@ static void* fod_touch_thread(void* arg) {
 
     int32_t raw_x = 0, raw_y = 0;
     int finger_down = 0;
+    int fod_key_down = 0;
     int fod_sent_down = 0;
     InputEvent ev;
 
@@ -227,10 +228,12 @@ static void* fod_touch_thread(void* arg) {
             }
         } else if (ev.type == EV_KEY && ev.code == KEY_GOODIX_FOD) {
             if (ev.value != 0) {
-                raw_x = 540;
-                raw_y = 2190;
+                raw_x = (int32_t)(((int64_t)540 * max_x) / 1080);
+                raw_y = (int32_t)(((int64_t)2190 * max_y) / 2436);
+                fod_key_down = 1;
                 finger_down = 1;
             } else {
+                fod_key_down = 0;
                 finger_down = 0;
             }
         } else if (ev.type == EV_KEY && ev.code == BTN_TOUCH) {
@@ -246,13 +249,15 @@ static void* fod_touch_thread(void* arg) {
             }
             int32_t x_px = (int32_t)(((int64_t)raw_x * 1080) / (max_x > 0 ? max_x : 1080));
             int32_t y_px = (int32_t)(((int64_t)raw_y * 2436) / (max_y > 0 ? max_y : 2436));
-            int in_fod = (x_px >= 380 && x_px <= 700 && y_px >= 2030 && y_px <= 2360);
-            if (finger_down && in_fod && !fod_sent_down) {
+            int in_fod = fod_key_down || (x_px >= 380 && x_px <= 700 && y_px >= 2030 && y_px <= 2360);
+            if ((finger_down || fod_key_down) && in_fod && !fod_sent_down) {
                 fod_sent_down = 1;
-                send_session_pointer_down(g_active_session, x_px, y_px);
-                usleep(15000);
+                // Light the white HBM circle first and wait for SurfaceFlinger composition
+                // before notifying the optical sensor, avoiding first-touch dark captures.
                 set_hbm_overlay(1);
-            } else if ((!finger_down || !in_fod) && fod_sent_down) {
+                usleep(25000);
+                send_session_pointer_down(g_active_session, x_px, y_px);
+            } else if ((!finger_down && !fod_key_down || !in_fod) && fod_sent_down) {
                 fod_sent_down = 0;
                 send_session_pointer_up(g_active_session);
                 set_hbm_overlay(0);
