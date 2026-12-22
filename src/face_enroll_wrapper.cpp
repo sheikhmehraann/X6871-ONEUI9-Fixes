@@ -500,9 +500,28 @@ static bool setup_session_locked(ANativeWindow* reader_win, ANativeWindow* previ
         return false;
     }
 
-    if (g_ndk.ACameraDevice_createCaptureRequest(g_cam_dev, 1 /* TEMPLATE_PREVIEW */, &g_req) != 0) return false;
-    if (g_ndk.ACameraOutputTarget_create(reader_win, &g_tgt_reader) != 0) return false;
-    if (g_ndk.ACaptureRequest_addTarget(g_req, g_tgt_reader) != 0) return false;
+    auto cleanup_session_partial = [&]() {
+        if (g_cam_sess) { g_ndk.ACameraCaptureSession_close(g_cam_sess); g_cam_sess = nullptr; }
+        if (g_req) { g_ndk.ACaptureRequest_free(g_req); g_req = nullptr; }
+        if (g_tgt_preview) { g_ndk.ACameraOutputTarget_free(g_tgt_preview); g_tgt_preview = nullptr; }
+        if (g_tgt_reader) { g_ndk.ACameraOutputTarget_free(g_tgt_reader); g_tgt_reader = nullptr; }
+        if (g_out_preview) { g_ndk.ACaptureSessionOutput_free(g_out_preview); g_out_preview = nullptr; }
+        if (g_out_reader) { g_ndk.ACaptureSessionOutput_free(g_out_reader); g_out_reader = nullptr; }
+        if (g_out_container) { g_ndk.ACaptureSessionOutputContainer_free(g_out_container); g_out_container = nullptr; }
+    };
+
+    if (g_ndk.ACameraDevice_createCaptureRequest(g_cam_dev, 1 /* TEMPLATE_PREVIEW */, &g_req) != 0) {
+        cleanup_session_partial();
+        return false;
+    }
+    if (g_ndk.ACameraOutputTarget_create(reader_win, &g_tgt_reader) != 0) {
+        cleanup_session_partial();
+        return false;
+    }
+    if (g_ndk.ACaptureRequest_addTarget(g_req, g_tgt_reader) != 0) {
+        cleanup_session_partial();
+        return false;
+    }
 
     if (g_out_preview && preview_win) {
         if (g_ndk.ACameraOutputTarget_create(preview_win, &g_tgt_preview) == 0) {
@@ -513,6 +532,7 @@ static bool setup_session_locked(ANativeWindow* reader_win, ANativeWindow* previ
     rc = g_ndk.ACameraCaptureSession_setRepeatingRequest(g_cam_sess, nullptr, 1, &g_req, nullptr);
     if (rc != 0) {
         LOGE("setRepeatingRequest failed rc=%d", rc);
+        cleanup_session_partial();
         return false;
     }
     return true;

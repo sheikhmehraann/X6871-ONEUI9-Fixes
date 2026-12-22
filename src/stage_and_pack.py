@@ -288,6 +288,7 @@ def main() -> int:
                 run(adb + ["shell", "mkdir -p /data/local/tmp/snap_oneui_pack_work/transsion_camera/TranssionCamera /data/local/tmp/snap_oneui_pack_work/transsion_camera/tr_product_lib64"])
                 for src_p, dst_sub in (
                     (tcam_dir / "TranssionCamera/TranssionCamera.apk", "TranssionCamera/TranssionCamera.apk"),
+                    (tcam_dir / "TranCamera_Overlay_X6871_OP_ui5.apk", "TranCamera_Overlay_X6871_OP_ui5.apk"),
                     (tcam_dir / "camadapter.jar", "camadapter.jar"),
                     (tcam_dir / "batterytempwarnforcamera.jar", "batterytempwarnforcamera.jar"),
                 ):

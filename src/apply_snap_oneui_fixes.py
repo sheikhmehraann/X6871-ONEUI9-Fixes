@@ -700,6 +700,10 @@ def main() -> int:
             "(allow radio_202504 vendor_mtk_ims_prop (file (read getattr map open)))",
             "(allow radio_202504 vendor_mtk_wfc_prop (file (read getattr map open)))",
             "(allow radio_202504 vendor_mtk_log_tel_dbg_prop (file (read getattr map open)))",
+            "(allow system_app_202504 hal_thermal_default (binder (call)))",
+            "(allow heatmap_default sysfs_batteryinfo (dir (search getattr open)))",
+            "(allow heatmap_default efs_file (dir (search getattr open)))",
+            "(allow ss_conn_daemon sysfs_android_usb (dir (search getattr open)))",
         ):
             if rule not in cil_text:
                 cil_text = cil_text.rstrip() + "\n" + rule + "\n"
@@ -2569,7 +2573,16 @@ def main() -> int:
                 os.chmod(_jdst, 0o644)
                 ensure_config_line(sfc, rf"/system/framework/{re.escape(_jar)} u:object_r:system_file:s0")
                 ensure_config_line(sfs, f"system/system/framework/{_jar} 0 0 0644")
-        print("[TranssionCamera] installed Stock TranssionCamera + tr_product_lib64 + helper jars")
+        _tcam_ovl_src = _tcam_dump / "TranCamera_Overlay_X6871_OP_ui5.apk"
+        if _tcam_ovl_src.is_file():
+            _tcam_ovl_dir = pr / "system/system/product/overlay"
+            _tcam_ovl_dir.mkdir(parents=True, exist_ok=True)
+            _tcam_ovl_dst = _tcam_ovl_dir / "TranCamera_Overlay_X6871_OP_ui5.apk"
+            shutil.copy2(_tcam_ovl_src, _tcam_ovl_dst)
+            os.chmod(_tcam_ovl_dst, 0o644)
+            ensure_config_line(sfc, r"/system/product/overlay/TranCamera_Overlay_X6871_OP_ui5\.apk u:object_r:system_file:s0")
+            ensure_config_line(sfs, "system/system/product/overlay/TranCamera_Overlay_X6871_OP_ui5.apk 0 0 0644")
+        print("[TranssionCamera] installed Stock TranssionCamera + overlay + tr_product_lib64 + helper jars")
 
     # Patch libvkmanager.so AServiceManager_getService() calls -> mov x0, xzr
     # Avoids 30s hang waiting for ISehVaultKeeper/default while keeping getInstance() valid for DmcService.
