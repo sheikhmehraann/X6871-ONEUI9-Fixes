@@ -331,7 +331,7 @@ def main() -> int:
     print("[cgroups.json] replaced with stock Cgroup v2 config")
 
     # 2b. Replace OneUI init.usb.configfs.rc (which comments out sys.usb.config triggers) with stock MTK-compatible configfs RC
-    usb_cfg_src = work_dir / "init.usb.configfs.rc"
+    usb_cfg_src = Path(args.cgroups_json).resolve().parent / "init.usb.configfs.rc"
     if usb_cfg_src.is_file():
         copy_unlink(usb_cfg_src, pr / "system/system/etc/init/hw/init.usb.configfs.rc", 0o644)
         print("[init.usb.configfs.rc] installed stock configfs USB triggers (adb/mtp/ptp/rndis)")
