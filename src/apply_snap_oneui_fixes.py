@@ -2098,7 +2098,6 @@ def main() -> int:
             "persist.sys.vzw_setup_running",
             "ril.matched_code",
             "ril.matchedcsc",
-            "ril.official_cscver",
         ):
             ensure_config_line(ppc, f"{_cid_prop}\tu:object_r:csc_prop:s0", _cid_prop)
 
