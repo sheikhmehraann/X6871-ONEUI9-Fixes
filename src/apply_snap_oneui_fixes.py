@@ -2927,7 +2927,7 @@ def main() -> int:
         if se_fc.is_file():
             ensure_config_line(
                 se_fc,
-                r"/system_ext/overlay/X6871OneUI9PowerOverlay\.apk u:object_r:system_file:s0",
+                r"/system_ext/overlay/X6871OneUI9PowerOverlay\.apk u:object_r:vendor_overlay_file:s0",
                 r"/system_ext/overlay/X6871OneUI9PowerOverlay\.apk",
             )
         if se_fs.is_file():
