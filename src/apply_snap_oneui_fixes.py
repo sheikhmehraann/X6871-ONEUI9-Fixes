@@ -330,6 +330,12 @@ def main() -> int:
     copy_unlink(args.cgroups_json, cg_dst, 0o644)
     print("[cgroups.json] replaced with stock Cgroup v2 config")
 
+    # 2b. Replace OneUI init.usb.configfs.rc (which comments out sys.usb.config triggers) with stock MTK-compatible configfs RC
+    usb_cfg_src = work_dir / "init.usb.configfs.rc"
+    if usb_cfg_src.is_file():
+        copy_unlink(usb_cfg_src, pr / "system/system/etc/init/hw/init.usb.configfs.rc", 0o644)
+        print("[init.usb.configfs.rc] installed stock configfs USB triggers (adb/mtp/ptp/rndis)")
+
     # 3. Mark compatibility_matrix.device.xml entries optional="true"
     cm = pr / "system/system/etc/vintf/compatibility_matrix.device.xml"
     cm_text = read_text(cm)
@@ -830,14 +836,11 @@ def main() -> int:
             postboot_sh,
             "#!/system/bin/sh\n"
             "mkdir -p /data/DownFilters/Lib /data/DownFilters/Lib64 /data/DownFilters/Res /data/DownFilters/Tex /data/DownFilters/MyFilter\n"
-            "mkdir -p /data/overlays/preferences /data/overlays/current_locale_apks /data/overlays/db\n"
+            "mkdir -p /data/overlays/preferences /data/overlays/current_locale_apks /data/overlays/db /data/overlays/wallpapertheme /data/overlays/main_packages /data/overlays/jsonfiles /data/overlays/cached_data /data/overlays/version\n"
             "chown -R system:system /data/DownFilters /data/overlays 2>/dev/null || true\n"
             "chmod -R 0775 /data/DownFilters /data/overlays 2>/dev/null || true\n"
             "chcon -R u:object_r:radio_data_file:s0 /data/efs/sec_efs/sim_profile.db* 2>/dev/null || true\n"
             "chcon -R u:object_r:system_app_data_file:s0 /data/overlays /data/DownFilters 2>/dev/null || true\n"
-            "pm enable com.sec.imsservice >/dev/null 2>&1 || true\n"
-            "pm disable com.sec.imsservice/com.sec.internal.imsphone.SecImsService >/dev/null 2>&1 || true\n"
-            "pm disable com.sec.imsservice/com.sec.internal.ims.imsservice.ImsService >/dev/null 2>&1 || true\n"
             "R=/data/adb/ksu/bin/resetprop\n"
             "if [ -x \"$R\" ]; then\n"
             "  \"$R\" ro.product.system_dlkm.brand samsung\n"
@@ -862,6 +865,9 @@ def main() -> int:
             "  sleep 1\n"
             "  i=$((i + 1))\n"
             "done\n"
+            "pm enable com.sec.imsservice >/dev/null 2>&1 || true\n"
+            "pm disable com.sec.imsservice/com.sec.internal.imsphone.SecImsService >/dev/null 2>&1 || true\n"
+            "pm disable com.sec.imsservice/com.sec.internal.ims.imsservice.ImsService >/dev/null 2>&1 || true\n"
             "ab=$(settings get global adaptive_battery_management_enabled 2>/dev/null)\n"
             "if [ -z \"$ab\" ] || [ \"$ab\" = \"null\" ]; then settings put global adaptive_battery_management_enabled 1; fi\n"
             "r=$(settings get global ram_expand_size_list 2>/dev/null)\n"
@@ -1075,15 +1081,19 @@ def main() -> int:
         has_ov = any(l.strip().startswith("mkdir /data/overlays/preferences ") for l in lines)
         has_log = any(l.strip().startswith("mkdir /data/log/summary ") for l in lines)
         has_rc = any(l.strip() == "restorecon_recursive /data/log" for l in lines)
-        has_dpi = any("/system/bin/wm density 480" in l for l in lines)
         has_sfc = any("settings put system super_fast_charging 1" in l for l in lines)
         out = []
         changed = False
         for line in lines:
+            if line.strip().startswith("mkdir /data/overlays "):
+                out.append("    mkdir /data/overlays 0775 system system")
+                if line.strip() != "mkdir /data/overlays 0775 system system":
+                    changed = True
+                if not has_ov:
+                    out.append("    mkdir /data/overlays/preferences 0775 system system")
+                    changed = True
+                continue
             out.append(line)
-            if not has_ov and line.strip().startswith("mkdir /data/overlays "):
-                out.append("    mkdir /data/overlays/preferences 0775 system system")
-                changed = True
             if not has_log and line.strip().startswith("mkdir /data/log "):
                 out.append("    mkdir /data/log/summary 0775 system log")
                 changed = True
@@ -1107,9 +1117,6 @@ def main() -> int:
                 if not any("ril.halservice.registered.slot1" in l for l in lines):
                     out.append("    setprop ril.halservice.registered.slot1 true")
                     out.append("    setprop ril.halservice.registered.slot2 true")
-                    changed = True
-                if not has_dpi:
-                    out.append("    exec_background - system system -- /system/bin/wm density 480")
                     changed = True
                 if not has_sfc:
                     out.append("    exec_background - system system -- /system/bin/settings put system super_fast_charging 1")

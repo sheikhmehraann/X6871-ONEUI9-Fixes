@@ -250,6 +250,7 @@ def main() -> int:
         files = [
             HERE / "apply_snap_oneui_fixes.py",
             REPO_ROOT / "system/system/etc/cgroups.json",
+            REPO_ROOT / "system/system/etc/init/hw/init.usb.configfs.rc",
             REPO_ROOT / "odm/etc/selinux/debug_adb_root.cil",
             shim_bin,
             launcher_bin,
